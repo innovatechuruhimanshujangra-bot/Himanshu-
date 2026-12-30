@@ -33,6 +33,8 @@ npm run dev
 
 ## Backend integration status
 
-Account flows use Supabase Auth once the project URL and anon key are configured. The app reads approved catalog entries from the seller-name-free `public_products` view and lets signed-in users submit listings for moderation. Product previews are stored in a public image bucket; digital files are stored in a private bucket and the schema restricts downloads to buyers with paid orders. The database also defines private profiles, buyer-owned orders, and order items.
+Account flows use Supabase Auth once the project URL and anon key are configured. Uploaded seller listings publish to the approved catalog after their required assets are stored. Sellers can manage their listings in the dashboard. Product previews are stored in a public image bucket; digital files are stored in a private bucket.
 
-When Supabase is not configured, the marketplace shows locally stored illustrative cards so the interface can be explored; they are marked as previews and cannot be purchased. A server-side Razorpay order-and-signature verification Edge Function, order creation, shipping updates, and secure download URL issuance still need to be implemented before real purchases are possible. Checkout stays disabled; the frontend never marks an order paid.
+Checkout creates a manual order request, not a payment. A database function verifies current product prices and creates one request per seller. Sellers see the buyer's name and ordered products in their dashboard; buyer phone and delivery address are returned only after the seller accepts. The dashboard refreshes order requests periodically. Online payments, external email/WhatsApp notifications, shipping charges, and digital-file fulfillment still require provider/backend setup; the app never marks an order paid.
+
+When Supabase is not configured, the marketplace shows locally stored illustrative cards so the interface can be explored; they are marked as previews and cannot be purchased.

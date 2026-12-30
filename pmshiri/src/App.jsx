@@ -2,7 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   acceptSessionFromUrl,
   createPendingProduct,
+  createOrderRequests,
+  deleteSellerProduct,
+  fetchBuyerOrderItems,
+  fetchBuyerOrders,
   fetchPublicProducts,
+  fetchSellerOrderItems,
+  fetchSellerOrders,
+  fetchSellerProducts,
   getAccessToken,
   registerWithEmail,
   requestPasswordReset,
@@ -12,6 +19,7 @@ import {
   supabaseConfigured,
   updatePassword,
   uploadListingAssets,
+  respondToSellerOrder,
   verifyEmailToken,
 } from './lib/supabase'
 import './App.css'
@@ -121,6 +129,32 @@ const products = [
   },
 ]
 
+function mapPublicProduct(row) {
+  const categoryImages = {
+    artworks: products[0].image,
+    notes: products[2].image,
+    projects: products[4].image,
+  }
+  return {
+    id: row.id,
+    category: row.category,
+    type: row.item_type === 'digital' ? 'Digital product' : 'Physical product',
+    typeHi: row.item_type === 'digital' ? 'डिजिटल उत्पाद' : 'भौतिक उत्पाद',
+    name: row.name,
+    nameHi: row.name,
+    description: row.description,
+    descriptionHi: row.description,
+    price: Number(row.price),
+    rating: null,
+    image: row.preview_url || categoryImages[row.category] || products[0].image,
+    imageAlt: row.name,
+    format: row.item_type === 'digital' ? 'Digital' : 'Physical',
+    formatHi: row.item_type === 'digital' ? 'डिजिटल' : 'भौतिक',
+    popular: 0,
+    createdAt: row.created_at,
+  }
+}
+
 const copy = {
   en: {
     navHome: 'Home', navExplore: 'Explore', navSell: 'Sell with us', signIn: 'Sign in',
@@ -141,24 +175,37 @@ const copy = {
     noResultsText: 'Try another search or choose a different category.',
     detailsTitle: 'A closer look', productDetails: 'Product details', category: 'Category',
     productType: 'Product type', availability: 'Availability', available: 'Available',
-    secureNote: 'Your purchase is protected. Seller details stay private.',
+    secureNote: 'Your delivery details stay private until the seller accepts.',
     cartTitle: 'Your cart', cartEmpty: 'Your cart is waiting for something lovely.',
     cartEmptyText: 'Explore student-made finds and add a favorite to get started.',
     continueShopping: 'Keep exploring', subtotal: 'Subtotal', shipping: 'Shipping',
-    shownAtCheckout: 'Calculated at checkout', total: 'Total', checkout: 'Continue to checkout',
+    shownAtCheckout: 'Arranged with the seller', total: 'Total', checkout: 'Continue to checkout',
     remove: 'Remove', checkoutTitle: 'A few details, then checkout', orderSummary: 'Order summary',
     fullName: 'Full name', email: 'Email address', phone: 'Mobile number',
     address: 'Street address', district: 'District', city: 'City or village', postal: 'Postal code',
-    placeOrder: 'Continue to payment', paymentPending: 'Payments are being set up',
-    paymentInfo: 'Online payments aren’t enabled yet. No order will be placed or payment collected.',
+    placeOrder: 'Send order request', paymentPending: 'Manual order request',
+    paymentInfo: 'This sends an order request only. No online payment is collected; arrange payment and delivery with the seller.',
     backCart: 'Back to cart', dashboard: 'My dashboard', myOrders: 'My orders', purchases: 'My purchases',
     sellerDashboard: 'Seller dashboard', welcome: 'Your Artrekha space',
+    myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests',
+    noListings: 'You have not listed any products yet.', noSellerOrders: 'No new order requests yet.',
+    newOrderNotification: 'New order request', orderedItems: 'requested these products:',
+    viewOrderRequests: 'Review requests',
+    deleteListing: 'Delete listing', deleteConfirm: 'Delete this listing? This cannot be undone.',
+    listingDeleted: 'Listing deleted.', listingPublished: 'Published', listingPending: 'Pending upload',
+    orderRequestSent: 'Order request sent. The seller will review it in their dashboard.',
+    orderStatus: 'Status', orderTotal: 'Order total', buyerLabel: 'Buyer',
+    acceptOrder: 'Accept order', rejectOrder: 'Decline', orderAccepted: 'Order accepted. Delivery details are now available.',
+    orderRejected: 'Order request declined.', deliveryDetails: 'Delivery details',
+    noBuyerOrders: 'You have not placed any order requests yet.',
+    requestPending: 'Waiting for seller response', requestConfirmed: 'Accepted by seller',
+    requestDeclined: 'Declined by seller', dashboardLoading: 'Loading your dashboard…',
     accountRequired: 'Sign in to see your personal dashboard and purchases.',
     signInAction: 'Sign in', register: 'Create account', close: 'Close',
     sellTitle: 'Your work deserves to be seen.', sellText: 'Share your art, notes, and ideas with a community that appreciates the effort.',
-    howItWorks: 'A little about selling', sellStep1: 'Tell us about your creation.', sellStep2: 'Our team reviews each listing.', sellStep3: 'Get discovered by curious buyers.',
-    startListing: 'Start a listing', sellerPending: 'Seller publishing is not set up yet',
-    sellerInfo: 'Listings can’t be submitted until secure uploads, seller accounts, and product review are configured.',
+    howItWorks: 'A little about selling', sellStep1: 'Tell us about your creation.', sellStep2: 'Add an image and publish your listing.', sellStep3: 'Get discovered by curious buyers.',
+    startListing: 'Start a listing', sellerPending: 'Ready to sell',
+    sellerInfo: 'Your listing appears in the marketplace after its required image and files upload.',
     listingName: 'Product name', listingCategory: 'Category', listingPrice: 'Price (₹)',
     listingDescription: 'Tell us about your product',
     about: 'About us', contact: 'Contact us', aboutText: 'Artrekha is a student marketplace for creative work, useful learning resources, and school projects.',
@@ -191,14 +238,14 @@ const copy = {
     requiredFields: 'Please complete all required fields.',
     terms: 'I agree to the marketplace terms and student safety guidelines.',
     signOut: 'Sign out', signedInAs: 'Signed in as',
-    submitListing: 'Submit for review', listingSubmitted: 'Your listing was submitted for review.',
+    submitListing: 'Publish listing', listingSubmitted: 'Your product is now live in the marketplace.',
     itemFormat: 'Product format', listingPreview: 'Preview listings · not available to purchase',
     previewImage: 'Product image (JPEG, PNG, or WebP · max 5 MB)',
     digitalFile: 'PDF file (max 20 MB)', invalidPreview: 'Choose a JPEG, PNG, or WebP image up to 5 MB.',
     invalidDigitalFile: 'Choose a PDF file up to 20 MB.',
     listingPageTitle: 'Create a listing', listingPageText: 'A few details help the right people find your work.',
-    listingPendingNotice: 'New listings are private until an admin reviews and approves them.',
-    listingCompleteTitle: 'Your work is in review.',
+    listingPendingNotice: 'Your listing goes live after the image and required files upload.',
+    listingCompleteTitle: 'Your listing is live.',
     backendReady: 'Supabase keys provided', backendMissing: 'Supabase setup required',
   },
   hi: {
@@ -220,24 +267,37 @@ const copy = {
     noResultsText: 'दूसरी खोज आज़माएँ या अलग श्रेणी चुनें।',
     detailsTitle: 'और करीब से देखें', productDetails: 'उत्पाद विवरण', category: 'श्रेणी',
     productType: 'उत्पाद का प्रकार', availability: 'उपलब्धता', available: 'उपलब्ध',
-    secureNote: 'आपकी खरीद सुरक्षित है। विक्रेता की जानकारी निजी रहती है।',
+    secureNote: 'विक्रेता के ऑर्डर स्वीकार करने तक आपकी डिलीवरी जानकारी निजी रहती है।',
     cartTitle: 'आपका कार्ट', cartEmpty: 'आपका कार्ट किसी प्यारी चीज़ का इंतज़ार कर रहा है।',
     cartEmptyText: 'छात्रों की बनाई चीज़ें देखें और शुरुआत के लिए कोई पसंदीदा चीज़ चुनें।',
     continueShopping: 'और देखें', subtotal: 'उप-योग', shipping: 'शिपिंग',
-    shownAtCheckout: 'चेकआउट पर तय होगा', total: 'कुल', checkout: 'चेकआउट जारी रखें',
+    shownAtCheckout: 'विक्रेता से तय होगा', total: 'कुल', checkout: 'चेकआउट जारी रखें',
     remove: 'हटाएँ', checkoutTitle: 'चेकआउट से पहले कुछ जानकारी', orderSummary: 'ऑर्डर सारांश',
     fullName: 'पूरा नाम', email: 'ईमेल पता', phone: 'मोबाइल नंबर',
     address: 'सड़क का पता', district: 'ज़िला', city: 'शहर या गाँव', postal: 'पिन कोड',
-    placeOrder: 'पेमेंट जारी रखें', paymentPending: 'पेमेंट की तैयारी चल रही है',
-    paymentInfo: 'ऑनलाइन पेमेंट अभी चालू नहीं हैं। कोई ऑर्डर नहीं होगा और भुगतान नहीं लिया जाएगा।',
+    placeOrder: 'ऑर्डर अनुरोध भेजें', paymentPending: 'मैन्युअल ऑर्डर अनुरोध',
+    paymentInfo: 'यह सिर्फ़ ऑर्डर अनुरोध भेजेगा। ऑनलाइन भुगतान नहीं होगा; भुगतान और डिलीवरी विक्रेता से तय करें।',
     backCart: 'कार्ट पर वापस जाएँ', dashboard: 'मेरा डैशबोर्ड', myOrders: 'मेरे ऑर्डर', purchases: 'मेरी खरीदारी',
     sellerDashboard: 'विक्रेता डैशबोर्ड', welcome: 'आपका Artrekha स्थान',
+    myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध',
+    noListings: 'आपने अभी कोई उत्पाद सूचीबद्ध नहीं किया है।', noSellerOrders: 'अभी कोई नया ऑर्डर अनुरोध नहीं है।',
+    newOrderNotification: 'नया ऑर्डर अनुरोध', orderedItems: 'ने ये उत्पाद माँगे हैं:',
+    viewOrderRequests: 'अनुरोध देखें',
+    deleteListing: 'लिस्टिंग हटाएँ', deleteConfirm: 'यह लिस्टिंग हटाएँ? यह वापस नहीं होगी।',
+    listingDeleted: 'लिस्टिंग हटा दी गई।', listingPublished: 'प्रकाशित', listingPending: 'अपलोड बाकी',
+    orderRequestSent: 'ऑर्डर अनुरोध भेज दिया। विक्रेता उसे अपने डैशबोर्ड में देखेगा।',
+    orderStatus: 'स्थिति', orderTotal: 'ऑर्डर कुल', buyerLabel: 'खरीदार',
+    acceptOrder: 'ऑर्डर स्वीकारें', rejectOrder: 'मना करें', orderAccepted: 'ऑर्डर स्वीकार हुआ। अब डिलीवरी की जानकारी दिखेगी।',
+    orderRejected: 'ऑर्डर अनुरोध अस्वीकार किया।', deliveryDetails: 'डिलीवरी की जानकारी',
+    noBuyerOrders: 'आपने अभी कोई ऑर्डर अनुरोध नहीं भेजा है।',
+    requestPending: 'विक्रेता के जवाब का इंतज़ार', requestConfirmed: 'विक्रेता ने स्वीकार किया',
+    requestDeclined: 'विक्रेता ने मना किया', dashboardLoading: 'डैशबोर्ड लोड हो रहा है…',
     accountRequired: 'अपना डैशबोर्ड और खरीदारी देखने के लिए लॉग इन करें।',
     signInAction: 'लॉग इन', register: 'अकाउंट बनाएँ', close: 'बंद करें',
     sellTitle: 'आपकी रचना सबको दिखनी चाहिए।', sellText: 'अपनी कला, नोट्स और विचार ऐसे लोगों से साझा करें जो आपकी मेहनत की कद्र करें।',
-    howItWorks: 'बेचने के बारे में', sellStep1: 'अपनी रचना के बारे में बताएँ।', sellStep2: 'हमारी टीम हर सूची की जाँच करेगी।', sellStep3: 'जिज्ञासु खरीदारों तक पहुँचें।',
-    startListing: 'सूची बनाएँ', sellerPending: 'विक्रेता प्रकाशन अभी सेट नहीं है',
-    sellerInfo: 'सुरक्षित अपलोड, विक्रेता अकाउंट और उत्पाद समीक्षा सेट होने तक सूची नहीं भेजी जा सकती।',
+    howItWorks: 'बेचने के बारे में', sellStep1: 'अपनी रचना के बारे में बताएँ।', sellStep2: 'तस्वीर जोड़ें और सूची प्रकाशित करें।', sellStep3: 'जिज्ञासु खरीदारों तक पहुँचें।',
+    startListing: 'सूची बनाएँ', sellerPending: 'बेचना शुरू करें',
+    sellerInfo: 'ज़रूरी तस्वीर और फ़ाइलें अपलोड होते ही आपकी लिस्टिंग मार्केटप्लेस पर दिखेगी।',
     listingName: 'उत्पाद का नाम', listingCategory: 'श्रेणी', listingPrice: 'कीमत (₹)',
     listingDescription: 'अपने उत्पाद के बारे में बताएँ',
     about: 'हमारे बारे में', contact: 'संपर्क करें', aboutText: 'Artrekha रचनात्मक काम, पढ़ाई की उपयोगी सामग्री और स्कूल प्रोजेक्ट के लिए छात्रों का मार्केटप्लेस है।',
@@ -270,14 +330,14 @@ const copy = {
     requiredFields: 'कृपया सभी ज़रूरी फ़ील्ड भरें।',
     terms: 'मैं मार्केटप्लेस की शर्तों और छात्र सुरक्षा निर्देशों से सहमत हूँ।',
     signOut: 'लॉग आउट', signedInAs: 'लॉग इन हैं',
-    submitListing: 'जाँच के लिए भेजें', listingSubmitted: 'आपकी सूची जाँच के लिए भेज दी गई है।',
+    submitListing: 'लिस्टिंग प्रकाशित करें', listingSubmitted: 'आपका उत्पाद अब मार्केटप्लेस पर दिख रहा है।',
     itemFormat: 'उत्पाद का प्रकार', listingPreview: 'उदाहरण उत्पाद · खरीद के लिए उपलब्ध नहीं',
     previewImage: 'उत्पाद की तस्वीर (JPEG, PNG या WebP · अधिकतम 5 MB)',
     digitalFile: 'PDF फ़ाइल (अधिकतम 20 MB)', invalidPreview: '5 MB तक की JPEG, PNG या WebP तस्वीर चुनें।',
     invalidDigitalFile: '20 MB तक की PDF फ़ाइल चुनें।',
     listingPageTitle: 'उत्पाद की सूची बनाएँ', listingPageText: 'कुछ जानकारी से सही लोग आपकी रचना खोज पाएँगे।',
-    listingPendingNotice: 'एडमिन की जाँच और मंज़ूरी तक नई सूची निजी रहेगी।',
-    listingCompleteTitle: 'आपकी रचना जाँच में है।',
+    listingPendingNotice: 'तस्वीर और ज़रूरी फ़ाइलें अपलोड होते ही आपकी लिस्टिंग लाइव होगी।',
+    listingCompleteTitle: 'आपकी लिस्टिंग लाइव है।',
     backendReady: 'Supabase keys दी गई हैं', backendMissing: 'Supabase सेटअप ज़रूरी है',
   },
 }
@@ -308,6 +368,7 @@ function Icon({ name, size = 20 }) {
     shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     bag: <><path d="M5 8h14l1 13H4L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></>,
     sparkle: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" /><path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14Z" /></>,
+    message: <><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" /><path d="M8 12h8M8 8.5h5" /></>,
   }
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -338,6 +399,16 @@ function App() {
   const [listingBusy, setListingBusy] = useState(false)
   const [listingError, setListingError] = useState('')
   const [listingSuccess, setListingSuccess] = useState(false)
+  const [checkoutForm, setCheckoutForm] = useState({ name: '', phone: '', address: '', district: '', city: '', postalCode: '' })
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [checkoutError, setCheckoutError] = useState('')
+  const [checkoutConfirmation, setCheckoutConfirmation] = useState([])
+  const [dashboardData, setDashboardData] = useState({ listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [] })
+  const [dashboardLoading, setDashboardLoading] = useState(false)
+  const [dashboardError, setDashboardError] = useState('')
+  const [dashboardNotice, setDashboardNotice] = useState('')
+  const [dashboardRefresh, setDashboardRefresh] = useState(0)
+  const [dashboardAction, setDashboardAction] = useState('')
   const [helpMailLink, setHelpMailLink] = useState('')
   const [marketProducts, setMarketProducts] = useState(supabaseConfigured ? [] : products)
   const [catalogLoading, setCatalogLoading] = useState(false)
@@ -346,41 +417,19 @@ function App() {
   const selectedProduct = marketProducts.find((product) => product.id === productId)
 
   useEffect(() => {
-    if (!supabaseConfigured) return undefined
+    if (!supabaseConfigured || !['home', 'market'].includes(page)) return undefined
     let active = true
     setCatalogLoading(true)
     fetchPublicProducts()
       .then((rows) => {
         if (!active) return
-        const categoryImages = {
-          artworks: products[0].image,
-          notes: products[2].image,
-          projects: products[4].image,
-        }
-        setMarketProducts(rows.map((row) => ({
-          id: row.id,
-          category: row.category,
-          type: row.item_type === 'digital' ? 'Digital product' : 'Physical product',
-          typeHi: row.item_type === 'digital' ? 'डिजिटल उत्पाद' : 'भौतिक उत्पाद',
-          name: row.name,
-          nameHi: row.name,
-          description: row.description,
-          descriptionHi: row.description,
-          price: Number(row.price),
-          rating: null,
-          image: row.preview_url || categoryImages[row.category] || products[0].image,
-          imageAlt: row.name,
-          format: row.item_type === 'digital' ? 'Digital' : 'Physical',
-          formatHi: row.item_type === 'digital' ? 'डिजिटल' : 'भौतिक',
-          popular: 0,
-          createdAt: row.created_at,
-        })))
+        setMarketProducts(rows.map(mapPublicProduct))
         setCatalogError('')
       })
       .catch((error) => { if (active) setCatalogError(error.message || t.authTryAgain) })
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
-  }, [])
+  }, [page])
 
   useEffect(() => {
     let active = true
@@ -429,6 +478,47 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (page !== 'dashboard' || !authUser || !supabaseConfigured) return undefined
+    let active = true
+    if (dashboardRefresh === 0) setDashboardLoading(true)
+    setDashboardError('')
+
+    async function loadDashboard() {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      const [listings, sellerOrders, sellerItems, buyerOrders, buyerItems] = await Promise.all([
+        fetchSellerProducts(authUser.id, token),
+        fetchSellerOrders(token),
+        fetchSellerOrderItems(token),
+        fetchBuyerOrders(token),
+        fetchBuyerOrderItems(token),
+      ])
+      if (active) setDashboardData({ listings, sellerOrders, sellerItems, buyerOrders, buyerItems })
+    }
+
+    loadDashboard()
+      .catch((error) => { if (active) setDashboardError(error.message || t.authTryAgain) })
+      .finally(() => { if (active) setDashboardLoading(false) })
+
+    return () => { active = false }
+  }, [page, authUser, dashboardRefresh])
+
+  useEffect(() => {
+    if (page !== 'dashboard' || !authUser || !supabaseConfigured) return undefined
+    const interval = window.setInterval(() => setDashboardRefresh((current) => current + 1), 30_000)
+    return () => window.clearInterval(interval)
+  }, [page, authUser])
+
+  useEffect(() => {
+    if (!authUser) return
+    setCheckoutForm((current) => ({
+      ...current,
+      name: current.name || authUser.user_metadata?.full_name || '',
+      phone: current.phone || authUser.user_metadata?.mobile_number || '',
+    }))
+  }, [authUser])
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme
     try { window.localStorage.setItem('minisells-theme', theme) } catch { /* Storage is optional. */ }
   }, [theme])
@@ -470,6 +560,7 @@ function App() {
 
   function navigate(nextPage) {
     setPage(nextPage)
+    if (nextPage !== 'checkout') setCheckoutConfirmation([])
     setMobileMenu(false)
     setAuthError('')
     setAuthNotice('')
@@ -540,7 +631,7 @@ function App() {
         await requestPasswordReset(authForm.email)
         setAuthNotice(t.resetSent)
       } else if (authMode === 'reset') {
-        const accessToken = getAccessToken()
+        const accessToken = await getAccessToken()
         if (!accessToken) throw new Error(t.authTryAgain)
         await updatePassword(authForm.password, accessToken)
         setAuthNotice(t.verifyDone)
@@ -558,6 +649,12 @@ function App() {
     try {
       await signOut()
       setAuthUser(null)
+      setDashboardData({ listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [] })
+      setDashboardRefresh(0)
+      setDashboardNotice('')
+      setDashboardError('')
+      setListingSuccess(false)
+      setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '' })
       setAuthForm({ name: '', email: '', phone: '', password: '', confirmPassword: '', acceptedTerms: false })
       navigate('home')
     } catch (error) {
@@ -599,6 +696,75 @@ function App() {
       .filter((item) => item.quantity > 0))
   }
 
+  async function submitOrderRequest(event) {
+    event.preventDefault()
+    if (!authUser) {
+      setRedirectAfterAuth('checkout')
+      openAuth('login')
+      return
+    }
+    if (cartItems.length === 0) {
+      setCheckoutError(t.cartEmpty)
+      return
+    }
+
+    setCheckoutBusy(true)
+    setCheckoutError('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      const orderedProducts = cartItems.map(({ product, quantity }) => ({ product, quantity }))
+      await createOrderRequests({
+        items: orderedProducts.map(({ product, quantity }) => ({ product_id: product.id, quantity })),
+        shipping: checkoutForm,
+      }, token)
+      setCheckoutConfirmation(orderedProducts)
+      setCart([])
+      setDashboardNotice(t.orderRequestSent)
+      setDashboardRefresh((current) => current + 1)
+      navigate('checkout')
+    } catch (error) {
+      setCheckoutError(error.message || t.authTryAgain)
+    } finally {
+      setCheckoutBusy(false)
+    }
+  }
+
+  async function removeSellerListing(productId) {
+    if (!window.confirm(t.deleteConfirm)) return
+    setDashboardAction(productId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await deleteSellerProduct(productId, token)
+      setDashboardNotice(t.listingDeleted)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  async function respondToOrder(orderId, accept) {
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await respondToSellerOrder(orderId, accept, token)
+      setDashboardNotice(accept ? t.orderAccepted : t.orderRejected)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
   async function submitListing(event) {
     event.preventDefault()
     if (!authUser) {
@@ -626,17 +792,32 @@ function App() {
     setListingBusy(true)
     setListingError('')
     try {
+      const accessToken = await getAccessToken()
+      if (!accessToken) throw new Error(t.authTryAgain)
       const [createdProduct] = await createPendingProduct({
         ...draft,
         sellerId: authUser.id,
-      }, getAccessToken())
-      await uploadListingAssets({
+      }, accessToken)
+      const uploadToken = await getAccessToken()
+      if (!uploadToken) throw new Error(t.authTryAgain)
+      const uploaded = await uploadListingAssets({
         productId: createdProduct.id,
         preview: previewFile,
         digitalFile,
         itemType: draft.itemType,
-        token: getAccessToken(),
+        token: uploadToken,
       })
+      setMarketProducts((current) => [
+        mapPublicProduct({
+          ...draft,
+          id: createdProduct.id,
+          price: Number(draft.price),
+          preview_url: uploaded.preview_url,
+          created_at: new Date().toISOString(),
+        }),
+        ...current.filter((product) => product.id !== createdProduct.id),
+      ])
+      setDashboardRefresh((current) => current + 1)
       setListingSuccess(true)
       setToast(t.listingSubmitted)
     } catch (error) {
@@ -787,7 +968,7 @@ function App() {
         </section>
         <section className="featured-section">
           <div className="section-heading"><div><span className="eyebrow muted-eyebrow">{t.popularLabel}</span><h2>{t.featured}</h2></div><button className="text-link" type="button" onClick={() => navigate('market')}>{t.viewAll} <Icon name="arrow" size={17} /></button></div>
-          <ProductGrid items={products.slice(0, 3)} />
+          <ProductGrid items={supabaseConfigured ? marketProducts.slice(0, 3) : products.slice(0, 3)} />
         </section>
       </main>
     )
@@ -857,11 +1038,67 @@ function App() {
   }
 
   function CheckoutPage() {
+    if (checkoutConfirmation.length > 0) {
+      const confirmationTotal = checkoutConfirmation.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
+      return (
+        <main className="page-main inner-page checkout-page">
+          <section className="order-confirmation" role="status">
+            <span className="order-confirmation-icon"><Icon name="bag" size={30} /></span>
+            <span className="eyebrow muted-eyebrow">{t.marketplace}</span>
+            <h1>{t.orderRequestSent}</h1>
+            <p>{t.paymentInfo}</p>
+            <div className="order-confirmation-products">
+              {checkoutConfirmation.map(({ product, quantity }) => (
+                <article className="order-confirmation-product" key={product.id}>
+                  <img src={product.image} alt={product.imageAlt} />
+                  <span>{language === 'hi' ? product.nameHi : product.name}<small>× {quantity}</small></span>
+                  <strong>{money(product.price * quantity)}</strong>
+                </article>
+              ))}
+            </div>
+            <div className="summary-line summary-total"><strong>{t.orderTotal}</strong><strong>{money(confirmationTotal)}</strong></div>
+            <div className="order-confirmation-actions">
+              <button className="button-primary" type="button" onClick={() => navigate('dashboard')}>{t.dashboard} <Icon name="arrow" size={17} /></button>
+              <button className="button-secondary" type="button" onClick={() => navigate('market')}>{t.continueShopping}</button>
+            </div>
+          </section>
+        </main>
+      )
+    }
+
     return (
       <main className="page-main inner-page checkout-page">
         <button className="back-link" type="button" onClick={() => navigate('cart')}><Icon name="back" size={16} /> {t.backCart}</button>
         <div className="page-intro-row cart-intro"><div><span className="eyebrow muted-eyebrow">{t.marketplace}</span><h1>{t.checkoutTitle}</h1></div></div>
-        <div className="checkout-layout"><form className="checkout-form" onSubmit={(event) => event.preventDefault()}><h2>{t.fullName}</h2><div className="form-grid"><label className="form-field"><span>{t.fullName}</span><input autoComplete="name" name="name" placeholder=" " /></label><label className="form-field"><span>{t.email}</span><input autoComplete="email" name="email" type="email" placeholder=" " /></label><label className="form-field"><span>{t.phone}</span><input autoComplete="tel" name="phone" type="tel" placeholder=" " /></label><label className="form-field"><span>{t.district}</span><input name="district" placeholder=" " /></label><label className="form-field full-field"><span>{t.address}</span><input autoComplete="street-address" name="address" placeholder=" " /></label><label className="form-field"><span>{t.city}</span><input autoComplete="address-level2" name="city" placeholder=" " /></label><label className="form-field"><span>{t.postal}</span><input autoComplete="postal-code" name="postal" inputMode="numeric" placeholder=" " /></label></div><div className="payment-pending"><span className="pending-icon"><Icon name="shield" size={19} /></span><div><strong>{t.paymentPending}</strong><p>{t.paymentInfo}</p><span className="setup-label"><i />{t.statusSetup}</span></div></div><button className="button-primary checkout-disabled" type="button" disabled>{t.placeOrder} <Icon name="arrow" size={17} /></button></form><aside className="order-summary checkout-summary"><h2>{t.orderSummary}</h2>{cartItems.map(({ product, quantity }) => <div className="checkout-product" key={product.id}><img src={product.image} alt="" /><span>{language === 'hi' ? product.nameHi : product.name}<small>× {quantity}</small></span><strong>{money(product.price * quantity)}</strong></div>)}<div className="summary-divider" /><div className="summary-line"><span>{t.subtotal}</span><span>{money(subtotal)}</span></div><div className="summary-line"><span>{t.shipping}</span><span className="summary-muted">{t.shownAtCheckout}</span></div><div className="summary-divider" /><div className="summary-line summary-total"><strong>{t.total}</strong><strong>{money(subtotal)}</strong></div></aside></div>
+        <div className="checkout-layout">
+          {authUser ? (
+            <form className="checkout-form" onSubmit={submitOrderRequest}>
+              <h2>{t.deliveryDetails}</h2>
+              {checkoutError && <p className="auth-feedback auth-failure" role="alert">{checkoutError}</p>}
+              <div className="form-grid">
+                <label className="form-field"><span>{t.fullName}</span><input required autoComplete="name" value={checkoutForm.name} onChange={(event) => setCheckoutForm({ ...checkoutForm, name: event.target.value })} /></label>
+                <label className="form-field"><span>{t.phone}</span><input required autoComplete="tel" type="tel" value={checkoutForm.phone} onChange={(event) => setCheckoutForm({ ...checkoutForm, phone: event.target.value })} /></label>
+                <label className="form-field full-field"><span>{t.address}</span><input required autoComplete="street-address" value={checkoutForm.address} onChange={(event) => setCheckoutForm({ ...checkoutForm, address: event.target.value })} /></label>
+                <label className="form-field"><span>{t.district}</span><input required value={checkoutForm.district} onChange={(event) => setCheckoutForm({ ...checkoutForm, district: event.target.value })} /></label>
+                <label className="form-field"><span>{t.city}</span><input required autoComplete="address-level2" value={checkoutForm.city} onChange={(event) => setCheckoutForm({ ...checkoutForm, city: event.target.value })} /></label>
+                <label className="form-field"><span>{t.postal}</span><input required autoComplete="postal-code" inputMode="numeric" value={checkoutForm.postalCode} onChange={(event) => setCheckoutForm({ ...checkoutForm, postalCode: event.target.value })} /></label>
+              </div>
+              <div className="payment-pending"><span className="pending-icon"><Icon name="shield" size={19} /></span><div><strong>{t.paymentPending}</strong><p>{t.paymentInfo}</p></div></div>
+              <button className="button-primary checkout-button" type="submit" disabled={checkoutBusy || cartItems.length === 0}>{checkoutBusy ? '…' : t.placeOrder} <Icon name="arrow" size={17} /></button>
+            </form>
+          ) : (
+            <div className="listing-auth-required"><p>{t.accountRequired}</p><button className="button-primary" type="button" onClick={() => { setRedirectAfterAuth('checkout'); openAuth('login') }}>{t.signIn} <Icon name="arrow" size={17} /></button></div>
+          )}
+          <aside className="order-summary checkout-summary">
+            <h2>{t.orderSummary}</h2>
+            {cartItems.map(({ product, quantity }) => <div className="checkout-product" key={product.id}><img src={product.image} alt="" /><span>{language === 'hi' ? product.nameHi : product.name}<small>× {quantity}</small></span><strong>{money(product.price * quantity)}</strong></div>)}
+            <div className="summary-divider" />
+            <div className="summary-line"><span>{t.subtotal}</span><span>{money(subtotal)}</span></div>
+            <div className="summary-line"><span>{t.shipping}</span><span className="summary-muted">{t.shownAtCheckout}</span></div>
+            <div className="summary-divider" />
+            <div className="summary-line summary-total"><strong>{t.total}</strong><strong>{money(subtotal)}</strong></div>
+          </aside>
+        </div>
       </main>
     )
   }
@@ -930,7 +1167,137 @@ function App() {
   }
 
   function DashboardPage() {
-    return <main className="page-main inner-page"><div className="page-intro-row"><div><span className="eyebrow muted-eyebrow">{t.welcome}</span><h1>{authUser ? `${t.dashboard}, ${authUser.user_metadata?.full_name || authUser.email}` : t.dashboard}</h1><p>{authUser ? `${t.signedInAs} ${authUser.email}` : t.accountRequired}</p></div>{authUser ? <button className="button-secondary" type="button" onClick={handleSignOut}>{t.signOut}</button> : <button className="button-primary" type="button" onClick={() => openAuth('login')}>{t.signIn} <Icon name="arrow" size={17} /></button>}</div><div className="dashboard-empty"><span className="empty-search-icon"><Icon name="bag" size={24} /></span><h2>{t.myOrders} &amp; {t.purchases}</h2><p>{t.emptyOrders}</p></div></main>
+    const pendingSellerOrders = dashboardData.sellerOrders.filter((order) => order.order_status === 'pending')
+    const statusLabel = (status) => status === 'confirmed'
+      ? t.requestConfirmed
+      : status === 'cancelled'
+        ? t.requestDeclined
+        : t.requestPending
+
+    return (
+      <main className="page-main inner-page dashboard-page">
+        <div className="page-intro-row">
+          <div>
+            <span className="eyebrow muted-eyebrow">{t.welcome}</span>
+            <h1>{authUser ? `${t.dashboard}, ${authUser.user_metadata?.full_name || authUser.email}` : t.dashboard}</h1>
+            <p>{authUser ? `${t.signedInAs} ${authUser.email}` : t.accountRequired}</p>
+          </div>
+          {authUser
+            ? <button className="button-secondary" type="button" onClick={handleSignOut}>{t.signOut}</button>
+            : <button className="button-primary" type="button" onClick={() => openAuth('login')}>{t.signIn} <Icon name="arrow" size={17} /></button>}
+        </div>
+        {dashboardNotice && <p className="auth-feedback dashboard-notice" role="status">{dashboardNotice}</p>}
+        {dashboardError && <p className="auth-feedback auth-failure" role="alert">{dashboardError}</p>}
+        {dashboardLoading && <div className="catalog-loading">{t.dashboardLoading}</div>}
+        {authUser && !dashboardLoading && (
+          <>
+            {pendingSellerOrders.length > 0 && (
+              <div className="seller-order-notification" role="status">
+                <span className="seller-order-notification-icon"><Icon name="message" size={23} /></span>
+                <div>
+                  <strong>{t.newOrderNotification} · {pendingSellerOrders.length}</strong>
+                  <p><b>{pendingSellerOrders[0].shipping_name}</b> {t.orderedItems} <b>{dashboardData.sellerItems.filter((item) => item.order_id === pendingSellerOrders[0].id).map((item) => item.product_name).join(', ')}</b></p>
+                </div>
+                <button className="button-secondary" type="button" onClick={() => document.getElementById('incoming-orders')?.scrollIntoView({ behavior: 'smooth' })}>{t.viewOrderRequests}</button>
+              </div>
+            )}
+            <section className="dashboard-section">
+              <div className="dashboard-section-heading">
+                <h2>{t.myListings}</h2>
+                <button className="button-secondary dashboard-add-listing" type="button" onClick={() => { setListingSuccess(false); setListingError(''); navigate('listing') }}>{t.startListing}</button>
+                <span>{dashboardData.listings.length}</span>
+              </div>
+              {dashboardData.listings.length === 0
+                ? <p className="dashboard-section-empty">{t.noListings}</p>
+                : <div className="dashboard-listing-grid">
+                  {dashboardData.listings.map((listing) => {
+                    const categoryImage = products.find((product) => product.category === listing.category)?.image || products[0].image
+                    return (
+                      <article className="dashboard-listing-card" key={listing.id}>
+                        <img src={listing.preview_url || categoryImage} alt={listing.name} />
+                        <div className="dashboard-listing-copy">
+                          <span className={`dashboard-status ${listing.status === 'approved' ? 'is-published' : ''}`}>{listing.status === 'approved' ? t.listingPublished : t.listingPending}</span>
+                          <h3>{listing.name}</h3>
+                          <p>{t[listing.category] || listing.category} · {listing.item_type === 'digital' ? t.digital : t.physical}</p>
+                          <strong>{money(Number(listing.price))}</strong>
+                          <button className="remove-link" type="button" disabled={dashboardAction === listing.id} onClick={() => removeSellerListing(listing.id)}>{dashboardAction === listing.id ? '…' : t.deleteListing}</button>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>}
+            </section>
+
+            <section className="dashboard-section" id="incoming-orders">
+              <div className="dashboard-section-heading">
+                <h2>{t.incomingOrders}</h2>
+                <span>{dashboardData.sellerOrders.filter((order) => order.order_status === 'pending').length}</span>
+              </div>
+              {dashboardData.sellerOrders.length === 0
+                ? <p className="dashboard-section-empty">{t.noSellerOrders}</p>
+                : <div className="dashboard-order-list">
+                  {dashboardData.sellerOrders.map((order) => {
+                    const items = dashboardData.sellerItems.filter((item) => item.order_id === order.id)
+                    const accepted = ['confirmed', 'processing', 'shipped', 'delivered'].includes(order.order_status)
+                    return (
+                      <article className="dashboard-order-card" key={order.id}>
+                        <div className="dashboard-order-heading">
+                          <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{t.buyerLabel}: {order.shipping_name}</h3></div>
+                          <strong>{money(Number(order.total_amount))}</strong>
+                        </div>
+                        <div className="dashboard-order-items">
+                          {items.map((item, index) => (
+                            <div className="dashboard-order-item" key={`${order.id}-${index}`}>
+                              {item.preview_url && <img src={item.preview_url} alt="" />}
+                              <span>{item.product_name} <small>× {item.quantity}</small></span>
+                              <strong>{money(Number(item.unit_price) * item.quantity)}</strong>
+                            </div>
+                          ))}
+                        </div>
+                        {accepted && (
+                          <div className="dashboard-delivery">
+                            <strong>{t.deliveryDetails}</strong>
+                            <span>{order.shipping_phone}</span>
+                            <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
+                          </div>
+                        )}
+                        {order.order_status === 'pending' && (
+                          <div className="dashboard-order-actions">
+                            <button className="button-primary" type="button" disabled={dashboardAction === order.id} onClick={() => respondToOrder(order.id, true)}>{dashboardAction === order.id ? '…' : t.acceptOrder}</button>
+                            <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => respondToOrder(order.id, false)}>{t.rejectOrder}</button>
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>}
+            </section>
+
+            <section className="dashboard-section">
+              <div className="dashboard-section-heading"><h2>{t.buyerOrders}</h2><span>{dashboardData.buyerOrders.length}</span></div>
+              {dashboardData.buyerOrders.length === 0
+                ? <p className="dashboard-section-empty">{t.noBuyerOrders}</p>
+                : <div className="dashboard-order-list">
+                  {dashboardData.buyerOrders.map((order) => {
+                    const items = dashboardData.buyerItems.filter((item) => item.order_id === order.id)
+                    return (
+                      <article className="dashboard-order-card" key={order.id}>
+                        <div className="dashboard-order-heading">
+                          <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{order.shipping_name}</h3></div>
+                          <strong>{money(Number(order.total_amount))}</strong>
+                        </div>
+                        <div className="dashboard-order-items">
+                          {items.map((item, index) => <div className="dashboard-order-item" key={`${order.id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>{money(Number(item.unit_price) * item.quantity)}</strong></div>)}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>}
+            </section>
+          </>
+        )}
+      </main>
+    )
   }
 
   function ListingPage() {

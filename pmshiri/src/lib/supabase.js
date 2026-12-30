@@ -4,7 +4,7 @@ const sessionKey = 'minisells-auth-session'
 
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 
-async function databaseRequest(path, { method = 'GET', body, token, prefer } = {}) {
+async function databaseRequest(path, { method = 'GET', body, token, prefer, range } = {}) {
   if (!supabaseConfigured) {
     throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.')
   }
@@ -15,6 +15,7 @@ async function databaseRequest(path, { method = 'GET', body, token, prefer } = {
       Authorization: `Bearer ${token || supabaseAnonKey}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(prefer ? { Prefer: prefer } : {}),
+      ...(range ? { Range: range, 'Range-Unit': 'items' } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
@@ -25,13 +26,93 @@ async function databaseRequest(path, { method = 'GET', body, token, prefer } = {
   return result
 }
 
+async function fetchAllRows(path, options = {}) {
+  const pageSize = 1000
+  const rows = []
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await databaseRequest(path, {
+      ...options,
+      range: `${offset}-${offset + pageSize - 1}`,
+    })
+    rows.push(...page)
+    if (page.length < pageSize) return rows
+  }
+}
+
 export async function fetchPublicProducts() {
   const params = new URLSearchParams({
     select: 'id,category,name,description,item_type,price,preview_url,created_at',
     order: 'created_at.desc',
-    limit: '100',
   })
-  return databaseRequest(`public_products?${params}`)
+  return fetchAllRows(`public_products?${params}`)
+}
+
+export async function fetchSellerProducts(sellerId, token) {
+  const params = new URLSearchParams({
+    select: 'id,category,name,item_type,price,preview_url,status,created_at',
+    seller_id: `eq.${sellerId}`,
+    order: 'created_at.desc',
+  })
+  return fetchAllRows(`products?${params}`, { token })
+}
+
+export async function deleteSellerProduct(productId, token) {
+  const params = new URLSearchParams({ id: `eq.${productId}` })
+  await databaseRequest(`products?${params}`, { method: 'DELETE', token, prefer: 'return=minimal' })
+}
+
+export async function fetchSellerOrders(token) {
+  const params = new URLSearchParams({
+    select: 'id,total_amount,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code',
+    order: 'created_at.desc',
+  })
+  return databaseRequest(`seller_order_requests?${params}`, { token })
+}
+
+export async function fetchSellerOrderItems(token) {
+  const params = new URLSearchParams({
+    select: 'order_id,product_name,quantity,unit_price,preview_url',
+  })
+  return databaseRequest(`seller_order_items?${params}`, { token })
+}
+
+export async function fetchBuyerOrders(token) {
+  const params = new URLSearchParams({
+    select: 'id,total_amount,order_status,payment_status,shipping_name,created_at',
+    order: 'created_at.desc',
+  })
+  return databaseRequest(`orders?${params}`, { token })
+}
+
+export async function fetchBuyerOrderItems(token) {
+  const params = new URLSearchParams({
+    select: 'order_id,product_name,quantity,unit_price',
+  })
+  return databaseRequest(`order_items?${params}`, { token })
+}
+
+export async function createOrderRequests({ items, shipping }, token) {
+  return databaseRequest('rpc/create_marketplace_order_requests', {
+    method: 'POST',
+    token,
+    body: {
+      p_items: items,
+      p_shipping_name: shipping.name,
+      p_shipping_phone: shipping.phone,
+      p_shipping_address: shipping.address,
+      p_shipping_district: shipping.district,
+      p_shipping_city: shipping.city,
+      p_shipping_postal_code: shipping.postalCode,
+    },
+  })
+}
+
+export async function respondToSellerOrder(orderId, accept, token) {
+  return databaseRequest('rpc/respond_to_seller_order', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId, p_accept: accept },
+  })
 }
 
 export async function createPendingProduct({ sellerId, category, name, description, itemType, price }, token) {
@@ -60,6 +141,7 @@ export async function uploadListingAssets({ productId, preview, digitalFile, ite
     uploaded.private_file_path = await uploadObject('product-files', productId, digitalFile, token)
   }
   if (Object.keys(uploaded).length > 0) {
+    uploaded.status = 'approved'
     await databaseRequest(`products?id=eq.${encodeURIComponent(productId)}`, {
       method: 'PATCH',
       token,
@@ -67,6 +149,7 @@ export async function uploadListingAssets({ productId, preview, digitalFile, ite
       body: uploaded,
     })
   }
+  return uploaded
 }
 
 async function uploadObject(bucket, productId, file, token) {
@@ -113,7 +196,15 @@ function storeSession(session) {
     window.sessionStorage.removeItem(sessionKey)
     return
   }
-  window.sessionStorage.setItem(sessionKey, JSON.stringify(session))
+  const expiresAt = Number(session.expires_at)
+  const expiresIn = Number(session.expires_in)
+  const normalizedSession = {
+    ...session,
+    expires_at: Number.isFinite(expiresAt) && expiresAt > 0
+      ? expiresAt
+      : Math.floor(Date.now() / 1000) + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600),
+  }
+  window.sessionStorage.setItem(sessionKey, JSON.stringify(normalizedSession))
 }
 
 async function request(path, { method = 'POST', body, token, query = '' } = {}) {
@@ -192,11 +283,12 @@ export async function signOut() {
   }
 }
 
-export async function restoreSession() {
+async function getValidSession() {
   let session = getStoredSession()
   if (!session?.access_token) return null
 
-  if (session.expires_at && session.expires_at * 1000 < Date.now() + 30_000) {
+  const expiresAt = Number(session.expires_at)
+  if (!Number.isFinite(expiresAt) || expiresAt * 1000 < Date.now() + 30_000) {
     if (!session.refresh_token) {
       storeSession(null)
       return null
@@ -209,8 +301,21 @@ export async function restoreSession() {
       storeSession(null)
       return null
     }
+    const expiresIn = Number(session.expires_in)
+    session = {
+      ...session,
+      expires_at: Number.isFinite(Number(session.expires_at)) && Number(session.expires_at) > 0
+        ? Number(session.expires_at)
+        : Math.floor(Date.now() / 1000) + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600),
+    }
     storeSession(session)
   }
+  return session
+}
+
+export async function restoreSession() {
+  const session = await getValidSession()
+  if (!session) return null
 
   try {
     const user = await request('user', { method: 'GET', token: session.access_token })
@@ -242,6 +347,7 @@ export function acceptSessionFromUrl() {
   return { session, recovery: hash.get('type') === 'recovery' || query.get('auth') === 'reset' }
 }
 
-export function getAccessToken() {
-  return getStoredSession()?.access_token || null
+export async function getAccessToken() {
+  const session = await getValidSession()
+  return session?.access_token || null
 }
