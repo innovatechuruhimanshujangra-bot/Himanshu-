@@ -1,6 +1,11 @@
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '')
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 const sessionKey = 'minisells-auth-session'
+const sessionRefreshPromises = new Map()
+
+function notifySessionExpired() {
+  window.dispatchEvent(new Event('minisells:session-expired'))
+}
 
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 
@@ -428,9 +433,55 @@ export async function signOut() {
   const session = getStoredSession()
   try {
     if (session?.access_token) await request('logout', { token: session.access_token })
+  } catch (error) {
+    if (![400, 401, 403].includes(error.status)) throw error
   } finally {
     storeSession(null)
   }
+}
+
+function refreshSession(session) {
+  const refreshToken = session.refresh_token
+  const inFlightRefresh = sessionRefreshPromises.get(refreshToken)
+  if (inFlightRefresh) return inFlightRefresh
+
+  const refreshPromise = (async () => {
+      try {
+        const refreshed = await request('token', {
+          body: { refresh_token: refreshToken },
+          query: '?grant_type=refresh_token',
+        })
+        if (!refreshed.access_token) {
+          const error = new Error('Your session expired. Sign in again.')
+          error.status = 401
+          throw error
+        }
+        const expiresIn = Number(refreshed.expires_in)
+        const normalizedSession = {
+          ...refreshed,
+          expires_at: Number.isFinite(Number(refreshed.expires_at)) && Number(refreshed.expires_at) > 0
+            ? Number(refreshed.expires_at)
+            : Math.floor(Date.now() / 1000) + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600),
+        }
+        if (getStoredSession()?.refresh_token !== refreshToken) {
+          const error = new Error('Your session changed while refreshing. Sign in again.')
+          error.status = 401
+          throw error
+        }
+        storeSession(normalizedSession)
+        return normalizedSession
+      } catch (error) {
+        if ([400, 401, 403].includes(error.status) && getStoredSession()?.refresh_token === refreshToken) {
+          storeSession(null)
+          notifySessionExpired()
+        }
+        throw error
+      } finally {
+        sessionRefreshPromises.delete(refreshToken)
+      }
+  })()
+  sessionRefreshPromises.set(refreshToken, refreshPromise)
+  return refreshPromise
 }
 
 async function getValidSession() {
@@ -441,30 +492,22 @@ async function getValidSession() {
   if (!Number.isFinite(expiresAt) || expiresAt * 1000 < Date.now() + 30_000) {
     if (!session.refresh_token) {
       storeSession(null)
+      notifySessionExpired()
       return null
     }
-    session = await request('token', {
-      body: { refresh_token: session.refresh_token },
-      query: '?grant_type=refresh_token',
-    })
-    if (!session.access_token) {
-      storeSession(null)
-      return null
-    }
-    const expiresIn = Number(session.expires_in)
-    session = {
-      ...session,
-      expires_at: Number.isFinite(Number(session.expires_at)) && Number(session.expires_at) > 0
-        ? Number(session.expires_at)
-        : Math.floor(Date.now() / 1000) + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600),
-    }
-    storeSession(session)
+    session = await refreshSession(session)
   }
   return session
 }
 
 export async function restoreSession() {
-  const session = await getValidSession()
+  let session
+  try {
+    session = await getValidSession()
+  } catch (error) {
+    if ([400, 401, 403].includes(error.status)) return null
+    throw error
+  }
   if (!session) return null
 
   try {
@@ -473,6 +516,7 @@ export async function restoreSession() {
   } catch (error) {
     if (error.status === 401 || error.status === 403) {
       storeSession(null)
+      notifySessionExpired()
       return null
     }
     throw error

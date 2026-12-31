@@ -404,6 +404,7 @@ const copy = {
     authSetup: 'Connect Supabase to enable accounts. Add your project URL and anon key in .env.local.',
     authTryAgain: 'Something went wrong. Please try again.',
     passwordMismatch: 'Passwords do not match.', passwordLength: 'Use at least 8 characters.',
+    sessionExpired: 'Your session expired. Sign in again.',
     requiredFields: 'Please complete all required fields.',
     terms: 'I agree to the marketplace terms and student safety guidelines.',
     signOut: 'Sign out', signedInAs: 'Signed in as',
@@ -557,6 +558,7 @@ const copy = {
     authSetup: 'अकाउंट चालू करने के लिए Supabase जोड़ें। .env.local में प्रोजेक्ट URL और anon key डालें।',
     authTryAgain: 'कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।',
     passwordMismatch: 'दोनों पासवर्ड एक जैसे नहीं हैं।', passwordLength: 'कम से कम 8 अक्षर इस्तेमाल करें।',
+    sessionExpired: 'आपका सेशन समाप्त हो गया। फिर से लॉग इन करें।',
     requiredFields: 'कृपया सभी ज़रूरी फ़ील्ड भरें।',
     terms: 'मैं मार्केटप्लेस की शर्तों और छात्र सुरक्षा निर्देशों से सहमत हूँ।',
     signOut: 'लॉग आउट', signedInAs: 'लॉग इन हैं',
@@ -717,6 +719,35 @@ function App() {
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
   }, [page, cartKey])
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setAuthUser(null)
+      setProfileData(null)
+      setProfileLoading(false)
+      setDashboardData({
+        profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [],
+      })
+      setDashboardLoading(false)
+      setDashboardAction('')
+      setDashboardError('')
+      setDashboardNotice('')
+      setNotificationOrders({ sellerOrders: [], buyerOrders: [] })
+      setSiteNotification(null)
+      setNotificationPanelOpen(false)
+      setTrackingOrderId('')
+      setTrackingExpandedOrderIds({})
+      setAuthForm((current) => ({ ...current, password: '', confirmPassword: '' }))
+      setAuthMode('login')
+      setAuthNotice('')
+      setAuthError(t.sessionExpired)
+      setPage('auth')
+    }
+
+    window.addEventListener('minisells:session-expired', handleSessionExpired)
+    return () => window.removeEventListener('minisells:session-expired', handleSessionExpired)
+  }, [t.sessionExpired])
 
   useEffect(() => {
     let active = true
