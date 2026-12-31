@@ -333,7 +333,8 @@ const copy = {
     accountSales: 'Sales', accountListings: 'Listings', makeSeller: 'Make seller', makeBuyer: 'Make buyer',
     banAccount: 'Ban account', unbanAccount: 'Unban account', accountBannedStatus: 'Banned',
     accountActiveStatus: 'Active', confirmBanAccount: 'Ban this account from using the marketplace?',
-    accountUpdated: 'Account updated.', accountBannedMessage: 'This account is banned from using the marketplace.',
+    accountSaving: 'Saving account changes…', accountUpdated: 'Account updated.',
+    accountBannedMessage: 'This account is banned from using the marketplace.',
     ratePurchase: 'Rate your completed purchase', saveRating: 'Save rating', ratingSaved: 'Your rating was saved.',
     stars: 'stars',
     rejectedStatus: 'Rejected', pendingStatus: 'Pending',
@@ -485,7 +486,8 @@ const copy = {
     accountSales: 'बिक्री', accountListings: 'लिस्टिंग', makeSeller: 'विक्रेता बनाएँ', makeBuyer: 'खरीदार बनाएँ',
     banAccount: 'अकाउंट बैन करें', unbanAccount: 'अकाउंट अनबैन करें', accountBannedStatus: 'बैन',
     accountActiveStatus: 'सक्रिय', confirmBanAccount: 'इस अकाउंट को मार्केटप्लेस इस्तेमाल करने से रोकें?',
-    accountUpdated: 'अकाउंट अपडेट हो गया।', accountBannedMessage: 'यह अकाउंट मार्केटप्लेस इस्तेमाल नहीं कर सकता।',
+    accountSaving: 'अकाउंट अपडेट हो रहा है…', accountUpdated: 'अकाउंट अपडेट हो गया।',
+    accountBannedMessage: 'यह अकाउंट मार्केटप्लेस इस्तेमाल नहीं कर सकता।',
     ratePurchase: 'पूरी हुई खरीदारी को रेट करें', saveRating: 'रेटिंग सेव करें', ratingSaved: 'आपकी रेटिंग सेव हो गई।',
     stars: 'स्टार',
     rejectedStatus: 'अस्वीकृत', pendingStatus: 'बाकी',
@@ -1379,21 +1381,31 @@ function App() {
 
   async function updateManagedAccount(profile, role, isBanned) {
     if (isBanned && !profile.is_banned && !window.confirm(t.confirmBanAccount)) return
+    const previousRole = profile.role
+    const previousBanStatus = profile.is_banned
     setDashboardAction(profile.id)
     setDashboardError('')
-    setDashboardNotice('')
+    setDashboardNotice(t.accountSaving)
+    setDashboardData((current) => ({
+      ...current,
+      adminProfiles: current.adminProfiles.map((account) => account.id === profile.id
+        ? { ...account, role, is_banned: isBanned }
+        : account),
+    }))
     try {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
       await updateAdminAccount(profile.id, role, isBanned, token)
+      setDashboardNotice(t.accountUpdated)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
       setDashboardData((current) => ({
         ...current,
         adminProfiles: current.adminProfiles.map((account) => account.id === profile.id
-          ? { ...account, role, is_banned: isBanned }
+          ? { ...account, role: previousRole, is_banned: previousBanStatus }
           : account),
       }))
-      setDashboardNotice(t.accountUpdated)
-    } catch (error) {
+      setDashboardNotice('')
       setDashboardError(error.message || t.authTryAgain)
     } finally {
       setDashboardAction('')
@@ -2275,7 +2287,7 @@ function App() {
                                     disabled={dashboardAction === profile.id}
                                     onClick={() => updateManagedAccount(profile, nextRole, profile.is_banned)}
                                   >
-                                    {profile.role === 'seller' ? t.makeBuyer : t.makeSeller}
+                                    {dashboardAction === profile.id ? t.accountSaving : profile.role === 'seller' ? t.makeBuyer : t.makeSeller}
                                   </button>
                                 )}
                                 <button
@@ -2284,7 +2296,7 @@ function App() {
                                   disabled={dashboardAction === profile.id}
                                   onClick={() => updateManagedAccount(profile, profile.role, !profile.is_banned)}
                                 >
-                                  {profile.is_banned ? t.unbanAccount : t.banAccount}
+                                  {dashboardAction === profile.id ? t.accountSaving : profile.is_banned ? t.unbanAccount : t.banAccount}
                                 </button>
                               </>
                             )}
