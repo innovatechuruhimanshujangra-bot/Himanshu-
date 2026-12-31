@@ -6,7 +6,7 @@ Artrekha is a responsive student marketplace built with React and Vite. Supabase
 
 1. Create a Supabase project.
 2. In the SQL Editor, run `supabase/schema.sql`.
-3. In the SQL Editor, also run `supabase/delivery_tracking.sql`. For an existing installation with a missing order function/schema-cache error, run the updated `supabase/schema.sql` first, then this migration; both refresh the Supabase API schema cache.
+3. In the SQL Editor, also run `supabase/delivery_tracking.sql`. For an existing installation, run the updated migration again to enable GPS accuracy and pending-order deletion; it refreshes the Supabase API schema cache.
 4. In **Authentication → URL Configuration**, set the Site URL to your local app URL (usually `http://localhost:5173`) and add that URL to the redirect allow list. Add your production URL before deploying.
 5. In **Authentication → Providers → Email**, enable email/password sign-up and email confirmations. Configure SMTP for reliable production email delivery.
 6. In **Authentication → Email Templates**, use a confirmation link that returns the token hash to this app:
@@ -36,7 +36,7 @@ The seller assigns an order using the driver's sign-in email. Drivers must open 
 
 The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. To create the first administrator, use the Supabase SQL Editor as the project owner and update that verified user's `profiles.role` to `admin`.
 
-The shopping cart is stored in this browser per signed-in account; one account's cart is not shown to another account.
+The shopping cart is stored in this browser per signed-in account; one account's cart is not shown to another account. Opening the cart or checkout refreshes the approved catalog and removes listings that are no longer available. Buyers can delete their own pending order requests; accepted and completed orders remain in order history.
 
 ## Development
 

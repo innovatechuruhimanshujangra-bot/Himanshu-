@@ -5,6 +5,7 @@ import {
   completeDriverDelivery,
   createPendingProduct,
   createOrderRequests,
+  deleteBuyerOrderRequest,
   deleteSellerProduct,
   fetchBuyerOrderItems,
   fetchBuyerOrders,
@@ -218,6 +219,9 @@ const copy = {
     useLocation: 'Use my current location', locationOptional: 'Optional. Saved with your order, shared after acceptance, and displayed via OpenStreetMap.',
     locationAdded: 'Current location added', locationUnavailable: 'Location is unavailable. You can still enter your address manually.',
     locationPermissionDenied: 'Location permission was denied. You can still enter your address manually.',
+    locationAccuracy: 'GPS accuracy', orderId: 'Order ID', deleteOrder: 'Delete pending order',
+    deleteOrderConfirm: 'Delete this pending order? This cannot be undone.',
+    orderDeleted: 'Pending order deleted.', contactDetails: 'Delivery contact',
     placeOrder: 'Place cash-on-delivery order', paymentPending: 'Cash on delivery',
     paymentInfo: 'Pay the seller when your order arrives. No online payment is collected.',
     backCart: 'Back to cart', dashboard: 'My dashboard', myOrders: 'My orders', purchases: 'My purchases',
@@ -322,6 +326,9 @@ const copy = {
     useLocation: 'मेरी मौजूदा लोकेशन इस्तेमाल करें', locationOptional: 'वैकल्पिक। लोकेशन ऑर्डर के साथ सेव होगी और स्वीकार होने के बाद विक्रेता/ड्राइवर तथा OpenStreetMap पर दिखेगी।',
     locationAdded: 'मौजूदा लोकेशन जोड़ दी गई', locationUnavailable: 'लोकेशन उपलब्ध नहीं है। आप पता खुद भर सकते हैं।',
     locationPermissionDenied: 'लोकेशन की अनुमति नहीं मिली। आप पता खुद भर सकते हैं।',
+    locationAccuracy: 'GPS की सटीकता', orderId: 'ऑर्डर आईडी', deleteOrder: 'लंबित ऑर्डर हटाएँ',
+    deleteOrderConfirm: 'क्या यह लंबित ऑर्डर हटाएँ? इसे वापस नहीं किया जा सकता।',
+    orderDeleted: 'लंबित ऑर्डर हटा दिया गया।', contactDetails: 'डिलीवरी संपर्क',
     placeOrder: 'कैश ऑन डिलीवरी ऑर्डर करें', paymentPending: 'कैश ऑन डिलीवरी',
     paymentInfo: 'ऑर्डर पहुँचने पर विक्रेता को भुगतान करें। ऑनलाइन भुगतान नहीं लिया जाएगा।',
     backCart: 'कार्ट पर वापस जाएँ', dashboard: 'मेरा डैशबोर्ड', myOrders: 'मेरे ऑर्डर', purchases: 'मेरी खरीदारी',
@@ -465,11 +472,11 @@ function App() {
   const [listingBusy, setListingBusy] = useState(false)
   const [listingError, setListingError] = useState('')
   const [listingSuccess, setListingSuccess] = useState(false)
-  const [checkoutForm, setCheckoutForm] = useState({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null })
+  const [checkoutForm, setCheckoutForm] = useState({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null, locationAccuracy: null })
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [checkoutLocationBusy, setCheckoutLocationBusy] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
-  const [checkoutConfirmation, setCheckoutConfirmation] = useState([])
+  const [checkoutConfirmation, setCheckoutConfirmation] = useState(null)
   const [dashboardData, setDashboardData] = useState({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], driverOrders: [], tracking: [] })
   const [dashboardView, setDashboardView] = useState('overview')
   const [dashboardLoading, setDashboardLoading] = useState(false)
@@ -487,19 +494,24 @@ function App() {
   const selectedProduct = marketProducts.find((product) => product.id === productId)
 
   useEffect(() => {
-    if (!supabaseConfigured || !['home', 'market'].includes(page)) return undefined
+    if (!supabaseConfigured || !['home', 'market', 'cart', 'checkout'].includes(page)) return undefined
     let active = true
     setCatalogLoading(true)
     fetchPublicProducts()
       .then((rows) => {
         if (!active) return
-        setMarketProducts(rows.map(mapPublicProduct))
+        const products = rows.map(mapPublicProduct)
+        setMarketProducts(products)
+        const availableProductIds = new Set(products.map((product) => product.id))
+        setCartState((state) => state.key !== cartKey
+          ? state
+          : { ...state, items: state.items.filter((item) => availableProductIds.has(item.id)) })
         setCatalogError('')
       })
       .catch((error) => { if (active) setCatalogError(error.message || t.authTryAgain) })
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
-  }, [page])
+  }, [page, cartKey])
 
   useEffect(() => {
     let active = true
@@ -707,7 +719,7 @@ function App() {
   function navigate(nextPage) {
     setPage(nextPage)
     if (nextPage === 'dashboard') setDashboardView('overview')
-    if (nextPage !== 'checkout') setCheckoutConfirmation([])
+    if (nextPage !== 'checkout') setCheckoutConfirmation(null)
     setMobileMenu(false)
     setAuthError('')
     setAuthNotice('')
@@ -808,7 +820,7 @@ function App() {
       setDashboardNotice('')
       setDashboardError('')
       setListingSuccess(false)
-      setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null })
+      setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null, locationAccuracy: null })
       setDriverAssignments({})
       setTrackingOrderId('')
       setAuthForm({ name: '', email: '', phone: '', password: '', confirmPassword: '', acceptedTerms: false })
@@ -879,11 +891,11 @@ function App() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
       const orderedProducts = cartItems.map(({ product, quantity }) => ({ product, quantity }))
-      await createOrderRequests({
+      const orderIds = await createOrderRequests({
         items: orderedProducts.map(({ product, quantity }) => ({ product_id: product.id, quantity })),
         shipping: checkoutForm,
       }, token)
-      setCheckoutConfirmation(orderedProducts)
+      setCheckoutConfirmation({ items: orderedProducts, orderIds, shipping: { ...checkoutForm } })
       setCartState({ key: cartKey, items: [] })
       setDashboardNotice(t.orderRequestSent)
       setDashboardRefresh((current) => current + 1)
@@ -908,6 +920,7 @@ function App() {
         ...current,
         latitude: coords.latitude,
         longitude: coords.longitude,
+        locationAccuracy: coords.accuracy,
       }))
       setCheckoutLocationBusy(false)
     }, (error) => {
@@ -925,7 +938,29 @@ function App() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
       await deleteSellerProduct(productId, token)
+      setCartState((state) => state.key !== cartKey
+        ? state
+        : { ...state, items: state.items.filter((item) => item.id !== productId) })
+      setMarketProducts((current) => current.filter((product) => product.id !== productId))
       setDashboardNotice(t.listingDeleted)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  async function deleteBuyerOrder(orderId) {
+    if (!window.confirm(t.deleteOrderConfirm)) return
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await deleteBuyerOrderRequest(orderId, token)
+      setDashboardNotice(t.orderDeleted)
       setDashboardRefresh((current) => current + 1)
     } catch (error) {
       setDashboardError(error.message || t.authTryAgain)
@@ -1264,15 +1299,17 @@ function App() {
         <button className="back-link" type="button" onClick={() => navigate('market')}><Icon name="back" size={16} /> {t.continueShopping}</button>
         <div className="page-intro-row cart-intro"><div><span className="eyebrow muted-eyebrow">{t.marketplace}</span><h1>{t.cartTitle} <span className="cart-title-count">({cartCount})</span></h1></div></div>
         {cartItems.length === 0 ? <div className="empty-cart"><span className="empty-cart-icon"><Icon name="bag" size={28} /></span><h2>{t.cartEmpty}</h2><p>{t.cartEmptyText}</p><button className="button-primary" type="button" onClick={() => navigate('market')}>{t.continueShopping} <Icon name="arrow" size={17} /></button></div> : (
-          <div className="cart-layout"><div className="cart-item-list">{cartItems.map(({ product, quantity }) => <article className="cart-item" key={product.id}><button className="cart-item-image" type="button" onClick={() => openProduct(product)}><img src={product.image} alt={product.imageAlt} /></button><div className="cart-item-info"><span>{language === 'hi' ? product.typeHi : product.type}</span><button type="button" className="cart-item-name" onClick={() => openProduct(product)}>{language === 'hi' ? product.nameHi : product.name}</button><strong>{money(product.price)}</strong><button className="remove-link" type="button" onClick={() => { setCartState((state) => state.key !== cartKey ? state : { key: cartKey, items: state.items.filter((item) => item.id !== product.id) }); setToast(t.toastRemoved) }}>{t.remove}</button></div><div className="quantity-control"><button type="button" aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}>−</button><span>{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}>+</button></div><strong className="cart-line-total">{money(product.price * quantity)}</strong></article>)}</div><aside className="order-summary"><h2>{t.orderSummary}</h2><div className="summary-line"><span>{t.subtotal}</span><span>{money(subtotal)}</span></div><div className="summary-line"><span>{t.shipping}</span><span className="summary-muted">{t.shownAtCheckout}</span></div><div className="summary-divider" /><div className="summary-line summary-total"><strong>{t.total}</strong><strong>{money(subtotal)}</strong></div><button className="button-primary checkout-button" type="button" onClick={() => navigate('checkout')}>{t.checkout} <Icon name="arrow" size={17} /></button><p className="summary-safe"><Icon name="shield" size={15} />{t.secureNote}</p></aside></div>
+          <div className="cart-layout"><div className="cart-item-list">{cartItems.map(({ product, quantity }) => <article className="cart-item" key={product.id}><button className="cart-item-image" type="button" onClick={() => openProduct(product)}><img src={product.image} alt={product.imageAlt} /></button><div className="cart-item-info"><span>{language === 'hi' ? product.typeHi : product.type}</span><button type="button" className="cart-item-name" onClick={() => openProduct(product)}>{language === 'hi' ? product.nameHi : product.name}</button><strong>{money(product.price)}</strong><button className="remove-link" type="button" onClick={() => { setCartState((state) => state.key !== cartKey ? state : { key: cartKey, items: state.items.filter((item) => item.id !== product.id) }); setToast(t.toastRemoved) }}>{t.remove}</button></div><div className="quantity-control"><button type="button" aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}>−</button><span>{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}>+</button></div><strong className="cart-line-total">{money(product.price * quantity)}</strong></article>)}</div><aside className="order-summary"><h2>{t.orderSummary}</h2><div className="summary-line"><span>{t.subtotal}</span><span>{money(subtotal)}</span></div><div className="summary-line"><span>{t.shipping}</span><span className="summary-muted">{t.shownAtCheckout}</span></div><div className="summary-divider" /><div className="summary-line summary-total"><strong>{t.total}</strong><strong>{money(subtotal)}</strong></div>          {catalogError && <p className="catalog-error" role="alert">{catalogError}</p>}
+          <button className="button-primary checkout-button" type="button" disabled={catalogLoading || Boolean(catalogError)} onClick={() => navigate('checkout')}>{t.checkout} <Icon name="arrow" size={17} /></button><p className="summary-safe"><Icon name="shield" size={15} />{t.secureNote}</p></aside></div>
         )}
       </main>
     )
   }
 
   function CheckoutPage() {
-    if (checkoutConfirmation.length > 0) {
-      const confirmationTotal = checkoutConfirmation.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
+    if (checkoutConfirmation) {
+      const { items, orderIds, shipping } = checkoutConfirmation
+      const confirmationTotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
       return (
         <main className="page-main inner-page checkout-page">
           <section className="order-confirmation" role="status">
@@ -1280,8 +1317,19 @@ function App() {
             <span className="eyebrow muted-eyebrow">{t.marketplace}</span>
             <h1>{t.orderRequestSent}</h1>
             <p>{t.paymentInfo}</p>
+            <div className="dashboard-delivery">
+              <strong>{t.orderId}</strong>
+              {(orderIds || []).map((orderId) => <span key={orderId}>{orderId}</span>)}
+              <strong>{t.contactDetails}</strong>
+              <span>{shipping.name} · {shipping.phone}</span>
+              <span>{shipping.address}, {shipping.city}, {shipping.district} {shipping.postalCode}</span>
+              {shipping.locationAccuracy !== null && <span>{t.locationAccuracy}: ±{Math.round(shipping.locationAccuracy)} m</span>}
+              {hasCoordinates(shipping.latitude, shipping.longitude) && (
+                <a href={`https://www.openstreetmap.org/?mlat=${shipping.latitude}&mlon=${shipping.longitude}#map=16/${shipping.latitude}/${shipping.longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
+              )}
+            </div>
             <div className="order-confirmation-products">
-              {checkoutConfirmation.map(({ product, quantity }) => (
+              {items.map(({ product, quantity }) => (
                 <article className="order-confirmation-product" key={product.id}>
                   <img src={product.image} alt={product.imageAlt} />
                   <span>{language === 'hi' ? product.nameHi : product.name}<small>× {quantity}</small></span>
@@ -1308,6 +1356,7 @@ function App() {
             <form className="checkout-form" onSubmit={submitOrderRequest}>
               <h2>{t.deliveryDetails}</h2>
               {checkoutError && <p className="auth-feedback auth-failure" role="alert">{checkoutError}</p>}
+              {catalogError && <p className="catalog-error" role="alert">{catalogError}</p>}
               <div className="form-grid">
                 <label className="form-field"><span>{t.fullName}</span><input required autoComplete="name" value={checkoutForm.name} onChange={(event) => setCheckoutForm({ ...checkoutForm, name: event.target.value })} /></label>
                 <label className="form-field"><span>{t.phone}</span><input required autoComplete="tel" type="tel" value={checkoutForm.phone} onChange={(event) => setCheckoutForm({ ...checkoutForm, phone: event.target.value })} /></label>
@@ -1316,14 +1365,14 @@ function App() {
                   <button className="button-secondary" type="button" onClick={requestCheckoutLocation} disabled={checkoutLocationBusy}>
                     {checkoutLocationBusy ? '…' : t.useLocation}
                   </button>
-                  <p>{checkoutForm.latitude === null ? t.locationOptional : t.locationAdded}</p>
+                  <p>{checkoutForm.latitude === null ? t.locationOptional : `${t.locationAdded} · ${t.locationAccuracy}: ±${Math.round(checkoutForm.locationAccuracy)} m`}</p>
                 </div>
                 <label className="form-field"><span>{t.district}</span><input required value={checkoutForm.district} onChange={(event) => setCheckoutForm({ ...checkoutForm, district: event.target.value })} /></label>
                 <label className="form-field"><span>{t.city}</span><input required autoComplete="address-level2" value={checkoutForm.city} onChange={(event) => setCheckoutForm({ ...checkoutForm, city: event.target.value })} /></label>
                 <label className="form-field"><span>{t.postal}</span><input required autoComplete="postal-code" inputMode="numeric" value={checkoutForm.postalCode} onChange={(event) => setCheckoutForm({ ...checkoutForm, postalCode: event.target.value })} /></label>
               </div>
               <div className="payment-pending"><span className="pending-icon"><Icon name="shield" size={19} /></span><div><strong>{t.paymentPending}</strong><p>{t.paymentInfo}</p></div></div>
-              <button className="button-primary checkout-button" type="submit" disabled={checkoutBusy || cartItems.length === 0}>{checkoutBusy ? '…' : t.placeOrder} <Icon name="arrow" size={17} /></button>
+              <button className="button-primary checkout-button" type="submit" disabled={checkoutBusy || catalogLoading || Boolean(catalogError) || cartItems.length === 0}>{checkoutBusy ? '…' : t.placeOrder} <Icon name="arrow" size={17} /></button>
             </form>
           ) : (
             <div className="listing-auth-required"><p>{t.accountRequired}</p><button className="button-primary" type="button" onClick={() => { setRedirectAfterAuth('checkout'); openAuth('login') }}>{t.signIn} <Icon name="arrow" size={17} /></button></div>
@@ -1568,6 +1617,7 @@ function App() {
                           <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{t.buyerLabel}: {order.shipping_name}</h3></div>
                           <strong>{money(Number(order.total_amount))}</strong>
                         </div>
+                        <div className="dashboard-delivery"><strong>{t.orderId}</strong><span>{order.id}</span></div>
                         <div className="dashboard-order-items">
                           {items.map((item, index) => (
                             <div className="dashboard-order-item" key={`${order.id}-${index}`}>
@@ -1582,6 +1632,7 @@ function App() {
                             <strong>{t.deliveryDetails}</strong>
                             <span>{order.shipping_phone}</span>
                             <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
+                            {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <span>{t.locationAccuracy}: ±{Math.round(order.shipping_location_accuracy)} m</span>}
                             <strong>{t.cashOnDelivery}</strong>
                             {order.driver_name && <span>{t.assignedDriver}: {order.driver_name}</span>}
                             {order.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(order.estimated_delivery_at)}</span>}
@@ -1629,11 +1680,19 @@ function App() {
                           <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{order.shipping_name}</h3></div>
                           <strong>{money(Number(order.total_amount))}</strong>
                         </div>
+                        <div className="dashboard-delivery"><strong>{t.orderId}</strong><span>{order.id}</span></div>
                         <div className="dashboard-order-items">
                           {items.map((item, index) => <div className="dashboard-order-item" key={`${order.id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>{money(Number(item.unit_price) * item.quantity)}</strong></div>)}
                         </div>
                         <div className="dashboard-delivery">
                           <strong>{t.cashOnDelivery}</strong>
+                          <strong>{t.contactDetails}</strong>
+                          <span>{order.shipping_name} · {order.shipping_phone}</span>
+                          <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
+                          {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <span>{t.locationAccuracy}: ±{Math.round(order.shipping_location_accuracy)} m</span>}
+                          {hasCoordinates(order.shipping_latitude, order.shipping_longitude) && (
+                            <a href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
+                          )}
                           {tracking?.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(tracking.estimated_delivery_at)}</span>}
                           {order.order_status === 'shipped' && hasDriverLocation && (
                             <>
@@ -1645,6 +1704,11 @@ function App() {
                           )}
                           {order.order_status === 'shipped' && !hasDriverLocation && <span>{t.waitingForDriver}</span>}
                           {order.order_status === 'delivered' && <span>{t.orderDelivered}</span>}
+                          {order.order_status === 'pending' && (
+                            <div className="dashboard-order-actions">
+                              <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => deleteBuyerOrder(order.id)}>{dashboardAction === order.id ? '…' : t.deleteOrder}</button>
+                            </div>
+                          )}
                         </div>
                       </article>
                     )

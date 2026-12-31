@@ -18,6 +18,7 @@ alter table public.orders
   add column if not exists payment_method text not null default 'cod',
   add column if not exists shipping_latitude double precision,
   add column if not exists shipping_longitude double precision,
+  add column if not exists shipping_location_accuracy double precision,
   add column if not exists assigned_driver_id uuid references public.profiles (id) on delete set null;
 
 do $$
@@ -45,6 +46,17 @@ begin
           shipping_latitude between -90 and 90
           and shipping_longitude between -180 and 180
         )
+      );
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'orders_shipping_location_accuracy_check'
+      and conrelid = 'public.orders'::regclass
+  ) then
+    alter table public.orders
+      add constraint orders_shipping_location_accuracy_check check (
+        shipping_location_accuracy is null
+        or (shipping_location_accuracy >= 0 and shipping_latitude is not null)
       );
   end if;
 end;
@@ -101,6 +113,10 @@ create policy "Order buyers and drivers read delivery tracking"
 revoke all on public.delivery_tracking from anon, authenticated;
 grant select on public.delivery_tracking to authenticated;
 
+drop function if exists public.create_marketplace_order_requests_with_location(
+  jsonb, text, text, text, text, text, text, double precision, double precision
+);
+
 create or replace function public.create_marketplace_order_requests_with_location(
   p_items jsonb,
   p_shipping_name text,
@@ -110,7 +126,8 @@ create or replace function public.create_marketplace_order_requests_with_locatio
   p_shipping_city text,
   p_shipping_postal_code text,
   p_shipping_latitude double precision,
-  p_shipping_longitude double precision
+  p_shipping_longitude double precision,
+  p_shipping_location_accuracy double precision
 )
 returns setof uuid
 language plpgsql
@@ -127,6 +144,10 @@ begin
     and (p_shipping_latitude not between -90 and 90 or p_shipping_longitude not between -180 and 180) then
     raise exception 'The delivery location is invalid.';
   end if;
+  if p_shipping_location_accuracy is not null
+    and (p_shipping_latitude is null or p_shipping_location_accuracy < 0) then
+    raise exception 'The delivery location accuracy is invalid.';
+  end if;
 
   for new_order_id in
     select * from public.create_marketplace_order_requests(
@@ -142,6 +163,7 @@ begin
     update public.orders
     set shipping_latitude = p_shipping_latitude,
         shipping_longitude = p_shipping_longitude,
+        shipping_location_accuracy = p_shipping_location_accuracy,
         payment_method = 'cod'
     where id = new_order_id
       and buyer_id = (select auth.uid());
@@ -154,8 +176,8 @@ begin
 end;
 $$;
 
-revoke all on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision) from public;
-grant execute on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision) to authenticated;
+revoke all on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision, double precision) from public;
+grant execute on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision, double precision) to authenticated;
 
 create or replace function public.assign_delivery_driver(
   p_order_id uuid,
@@ -322,6 +344,7 @@ as
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_postal_code end as shipping_postal_code,
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_latitude end as shipping_latitude,
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_longitude end as shipping_longitude,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_location_accuracy end as shipping_location_accuracy,
     orders.assigned_driver_id,
     driver_profiles.full_name as driver_name,
     delivery_tracking.status as delivery_status,
@@ -335,6 +358,31 @@ as
   where orders.seller_id = (select auth.uid());
 
 grant select on public.seller_order_requests to authenticated;
+
+create or replace function public.delete_buyer_order_request(p_order_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Sign in is required to delete an order.';
+  end if;
+
+  delete from public.orders
+  where id = p_order_id
+    and buyer_id = (select auth.uid())
+    and order_status = 'pending';
+
+  if not found then
+    raise exception 'Only your pending order requests can be deleted.';
+  end if;
+end;
+$$;
+
+revoke all on function public.delete_buyer_order_request(uuid) from public;
+grant execute on function public.delete_buyer_order_request(uuid) to authenticated;
 
 -- Promote a driver's already-registered account in the SQL Editor:
 -- update public.profiles

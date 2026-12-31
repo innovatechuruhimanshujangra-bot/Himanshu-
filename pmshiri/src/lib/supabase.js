@@ -63,7 +63,7 @@ export async function deleteSellerProduct(productId, token) {
 
 export async function fetchSellerOrders(token) {
   const params = new URLSearchParams({
-    select: 'id,total_amount,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,assigned_driver_id,driver_name,delivery_status,estimated_delivery_at,driver_latitude,driver_longitude,tracking_updated_at',
+    select: 'id,total_amount,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy,assigned_driver_id,driver_name,delivery_status,estimated_delivery_at,driver_latitude,driver_longitude,tracking_updated_at',
     order: 'created_at.desc',
   })
   return databaseRequest(`seller_order_requests?${params}`, { token })
@@ -78,10 +78,18 @@ export async function fetchSellerOrderItems(token) {
 
 export async function fetchBuyerOrders(token) {
   const params = new URLSearchParams({
-    select: 'id,total_amount,order_status,payment_status,payment_method,shipping_name,shipping_latitude,shipping_longitude,created_at',
+    select: 'id,total_amount,order_status,payment_status,payment_method,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy,created_at',
     order: 'created_at.desc',
   })
   return databaseRequest(`orders?${params}`, { token })
+}
+
+export async function deleteBuyerOrderRequest(orderId, token) {
+  return databaseRequest('rpc/delete_buyer_order_request', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId },
+  })
 }
 
 export async function fetchCurrentProfile(userId, token) {
@@ -131,6 +139,7 @@ export async function createOrderRequests({ items, shipping }, token) {
       p_shipping_postal_code: shipping.postalCode,
       p_shipping_latitude: shipping.latitude,
       p_shipping_longitude: shipping.longitude,
+      p_shipping_location_accuracy: shipping.locationAccuracy,
     },
   })
 }
