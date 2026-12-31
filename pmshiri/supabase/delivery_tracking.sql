@@ -123,7 +123,8 @@ alter table public.delivery_tracking enable row level security;
 
 drop policy if exists "Buyers read their own orders" on public.orders;
 drop policy if exists "Buyers and assigned drivers read orders" on public.orders;
-create policy "Buyers and assigned drivers read orders"
+drop policy if exists "Buyers and assigned sellers read orders" on public.orders;
+create policy "Buyers and assigned sellers read orders"
   on public.orders for select to authenticated
   using (
     buyer_id = (select auth.uid())
@@ -132,7 +133,8 @@ create policy "Buyers and assigned drivers read orders"
   );
 
 drop policy if exists "Order buyers and drivers read delivery tracking" on public.delivery_tracking;
-create policy "Order buyers and drivers read delivery tracking"
+drop policy if exists "Order buyers and sellers read delivery tracking" on public.delivery_tracking;
+create policy "Order buyers and sellers read delivery tracking"
   on public.delivery_tracking for select to authenticated
   using (
     exists (
@@ -216,10 +218,11 @@ revoke all on function public.create_marketplace_order_requests_with_location(js
 grant execute on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision, double precision) to authenticated;
 
 drop function if exists public.assign_delivery_driver(uuid, text, date);
+drop function if exists public.update_driver_location(uuid, double precision, double precision);
+drop function if exists public.complete_driver_delivery(uuid);
 
-create function public.assign_delivery_driver(
+create or replace function public.start_seller_delivery(
   p_order_id uuid,
-  p_driver_phone text,
   p_estimated_delivery_at date
 )
 returns void
@@ -228,13 +231,10 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  selected_driver_id uuid;
   current_status text;
-  input_phone_digits text;
-  matching_driver_count bigint;
 begin
   if (select auth.uid()) is null then
-    raise exception 'Sign in is required to assign a driver.';
+    raise exception 'Sign in is required to start a delivery.';
   end if;
   if p_estimated_delivery_at is not null and p_estimated_delivery_at < current_date then
     raise exception 'The estimated delivery date cannot be in the past.';
@@ -248,41 +248,23 @@ begin
     raise exception 'This order is not available to your account.';
   end if;
   if current_status not in ('confirmed', 'processing') then
-    raise exception 'Accept the order before assigning a driver.';
-  end if;
-
-  input_phone_digits := regexp_replace(coalesce(p_driver_phone, ''), '[^0-9]', '', 'g');
-  if length(input_phone_digits) < 10 then
-    raise exception 'Enter a valid driver mobile number with at least 10 digits.';
-  end if;
-
-  select count(*), (array_agg(driver_profiles.id))[1]
-  into matching_driver_count, selected_driver_id
-  from (
-    select
-      id,
-      role,
-      regexp_replace(coalesce(mobile_number, ''), '[^0-9]', '', 'g') as phone_digits
-    from public.profiles
-  ) as driver_profiles
-  where driver_profiles.role = 'driver'
-    and length(driver_profiles.phone_digits) >= 10
-    and right(driver_profiles.phone_digits, 10) = right(input_phone_digits, 10);
-  if matching_driver_count = 0 then
-    raise exception 'No driver account was found for this mobile number. The driver account must have this number saved and role set to driver.';
-  elsif matching_driver_count > 1 then
-    raise exception 'More than one driver account uses this mobile number. Use a unique number for each driver.';
+    raise exception 'Accept the order before starting delivery.';
   end if;
 
   update public.orders
-  set assigned_driver_id = selected_driver_id
-  where id = p_order_id;
+  set assigned_driver_id = (select auth.uid())
+  where id = p_order_id
+    and seller_id = (select auth.uid())
+    and order_status in ('confirmed', 'processing');
+  if not found then
+    raise exception 'This seller order is no longer ready for delivery.';
+  end if;
 
   insert into public.delivery_tracking (
     order_id, driver_id, status, estimated_delivery_at, updated_at
   )
   values (
-    p_order_id, selected_driver_id, 'assigned', p_estimated_delivery_at, now()
+    p_order_id, (select auth.uid()), 'assigned', p_estimated_delivery_at, now()
   )
   on conflict (order_id) do update
     set driver_id = excluded.driver_id,
@@ -297,10 +279,10 @@ begin
 end;
 $$;
 
-revoke all on function public.assign_delivery_driver(uuid, text, date) from public;
-grant execute on function public.assign_delivery_driver(uuid, text, date) to authenticated;
+revoke all on function public.start_seller_delivery(uuid, date) from public;
+grant execute on function public.start_seller_delivery(uuid, date) to authenticated;
 
-create or replace function public.update_driver_location(
+create or replace function public.update_seller_location(
   p_order_id uuid,
   p_latitude double precision,
   p_longitude double precision
@@ -320,36 +302,42 @@ begin
     raise exception 'The delivery location is invalid.';
   end if;
 
-  update public.delivery_tracking
+  update public.delivery_tracking as tracking
   set latitude = p_latitude,
       longitude = p_longitude,
-      started_latitude = coalesce(started_latitude, p_latitude),
-      started_longitude = coalesce(started_longitude, p_longitude),
-      started_at = coalesce(started_at, now()),
+      started_latitude = coalesce(tracking.started_latitude, p_latitude),
+      started_longitude = coalesce(tracking.started_longitude, p_longitude),
+      started_at = coalesce(tracking.started_at, now()),
       status = 'in_transit',
       updated_at = now()
-  where order_id = p_order_id
-    and driver_id = (select auth.uid())
-    and status <> 'delivered';
+  from public.orders as orders
+  where tracking.order_id = p_order_id
+    and orders.id = tracking.order_id
+    and orders.seller_id = (select auth.uid())
+    and orders.assigned_driver_id = (select auth.uid())
+    and tracking.driver_id = (select auth.uid())
+    and orders.order_status in ('confirmed', 'processing', 'shipped')
+    and tracking.status <> 'delivered';
   if not found then
-    raise exception 'This delivery is not assigned to your account or is already complete.';
+    raise exception 'This delivery is not assigned to your seller account or is already complete.';
   end if;
 
   update public.orders
   set order_status = 'shipped'
   where id = p_order_id
+    and seller_id = (select auth.uid())
     and assigned_driver_id = (select auth.uid())
     and order_status in ('confirmed', 'processing', 'shipped');
   if not found then
-    raise exception 'This order is not ready for delivery tracking.';
+    raise exception 'This order is not ready for seller delivery tracking.';
   end if;
 end;
 $$;
 
-revoke all on function public.update_driver_location(uuid, double precision, double precision) from public;
-grant execute on function public.update_driver_location(uuid, double precision, double precision) to authenticated;
+revoke all on function public.update_seller_location(uuid, double precision, double precision) from public;
+grant execute on function public.update_seller_location(uuid, double precision, double precision) to authenticated;
 
-create or replace function public.complete_driver_delivery(p_order_id uuid)
+create or replace function public.complete_seller_delivery(p_order_id uuid)
 returns void
 language plpgsql
 security definer
@@ -375,16 +363,17 @@ begin
   update public.orders
   set order_status = 'delivered'
   where id = p_order_id
+    and seller_id = (select auth.uid())
     and assigned_driver_id = (select auth.uid())
     and order_status = 'shipped';
   if not found then
-    raise exception 'This order is not in transit.';
+    raise exception 'This seller delivery is not in transit.';
   end if;
 end;
 $$;
 
-revoke all on function public.complete_driver_delivery(uuid) from public;
-grant execute on function public.complete_driver_delivery(uuid) to authenticated;
+revoke all on function public.complete_seller_delivery(uuid) from public;
+grant execute on function public.complete_seller_delivery(uuid) to authenticated;
 
 create or replace function public.cancel_buyer_order_request(p_order_id uuid)
 returns void
@@ -496,10 +485,5 @@ as
   where orders.seller_id = (select auth.uid());
 
 grant select on public.seller_order_requests to authenticated;
-
--- Promote a driver's already-registered account in the SQL Editor:
--- update public.profiles
--- set role = 'driver'
--- where id = (select id from auth.users where lower(email) = lower('driver@example.com'));
 
 notify pgrst, 'reload schema';

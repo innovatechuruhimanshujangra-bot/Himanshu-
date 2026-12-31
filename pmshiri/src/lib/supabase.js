@@ -110,20 +110,11 @@ export async function completeBuyerOrderRequest(orderId, token) {
 
 export async function fetchCurrentProfile(userId, token) {
   const params = new URLSearchParams({
-    select: 'id,role',
+    select: 'id,role,full_name,mobile_number',
     id: `eq.${userId}`,
   })
   const [profile] = await databaseRequest(`profiles?${params}`, { token })
   return profile || null
-}
-
-export async function fetchDriverOrders(driverId, token) {
-  const params = new URLSearchParams({
-    select: 'id,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,assigned_driver_id',
-    assigned_driver_id: `eq.${driverId}`,
-    order: 'created_at.desc',
-  })
-  return databaseRequest(`orders?${params}`, { token })
 }
 
 export async function fetchOrderTracking(token, orderIds = []) {
@@ -161,20 +152,19 @@ export async function createOrderRequests({ items, shipping }, token) {
   })
 }
 
-export async function assignDeliveryDriver(orderId, driverPhone, estimatedDeliveryAt, token) {
-  return databaseRequest('rpc/assign_delivery_driver', {
+export async function startSellerDelivery(orderId, estimatedDeliveryAt, token) {
+  return databaseRequest('rpc/start_seller_delivery', {
     method: 'POST',
     token,
     body: {
       p_order_id: orderId,
-      p_driver_phone: driverPhone,
       p_estimated_delivery_at: estimatedDeliveryAt || null,
     },
   })
 }
 
-export async function updateDriverLocation(orderId, latitude, longitude, token) {
-  return databaseRequest('rpc/update_driver_location', {
+export async function updateSellerLocation(orderId, latitude, longitude, token) {
+  return databaseRequest('rpc/update_seller_location', {
     method: 'POST',
     token,
     body: {
@@ -185,8 +175,8 @@ export async function updateDriverLocation(orderId, latitude, longitude, token) 
   })
 }
 
-export async function completeDriverDelivery(orderId, token) {
-  return databaseRequest('rpc/complete_driver_delivery', {
+export async function completeSellerDelivery(orderId, token) {
+  return databaseRequest('rpc/complete_seller_delivery', {
     method: 'POST',
     token,
     body: { p_order_id: orderId },
