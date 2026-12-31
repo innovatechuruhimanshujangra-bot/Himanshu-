@@ -549,6 +549,13 @@
 .dashboard-section-heading { margin-bottom: 13px; }
 .dashboard-section-heading h2 { margin: 0; color: var(--ink); font-family: var(--display); font-size: 23px; font-weight: 500; }
 .dashboard-section-heading > span { display: grid; min-width: 28px; height: 28px; place-items: center; border-radius: 50%; background: var(--green-pale); color: var(--green-800); font-size: 11px; font-weight: 700; }
+.dashboard-navigation-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
+.dashboard-navigation-card { display: flex; min-height: 164px; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+.dashboard-navigation-card:hover { transform: translateY(-2px); border-color: var(--green-700); box-shadow: 0 12px 26px rgb(34 62 47 / 8%); }
+.dashboard-navigation-card > span { color: var(--muted); font-size: 12px; font-weight: 650; }
+.dashboard-navigation-card > strong { color: var(--green-800); font-family: var(--display); font-size: 34px; font-weight: 500; line-height: 1; }
+.dashboard-navigation-card > small { display: inline-flex; align-items: center; gap: 6px; color: var(--green-800); font-size: 10px; font-weight: 650; }
+.dashboard-page > .back-link { margin: 0 0 22px; color: var(--muted); }
 .dashboard-section-empty { margin: 0; padding: 22px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 11px; }
 .dashboard-listing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 13px; }
 .dashboard-listing-card { display: grid; grid-template-columns: 102px minmax(0, 1fr); gap: 13px; padding: 12px; border: 1px solid var(--line); background: var(--surface); }
@@ -595,6 +602,8 @@
 @media (max-width: 640px) {
   .seller-order-notification { grid-template-columns: 42px minmax(0, 1fr); }
   .seller-order-notification > button { grid-column: 2; justify-self: start; }
+  .dashboard-navigation-grid { grid-template-columns: 1fr; }
+  .dashboard-navigation-card { min-height: 130px; }
   .driver-assignment-fields { grid-template-columns: 1fr; }
   .delivery-map { min-height: 220px; }
 }

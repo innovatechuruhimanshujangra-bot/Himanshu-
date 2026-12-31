@@ -222,7 +222,7 @@ const copy = {
     paymentInfo: 'Pay the seller when your order arrives. No online payment is collected.',
     backCart: 'Back to cart', dashboard: 'My dashboard', myOrders: 'My orders', purchases: 'My purchases',
     sellerDashboard: 'Seller dashboard', welcome: 'Your Artrekha space',
-    myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests',
+    myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests', openSection: 'Open page',
     noListings: 'You have not listed any products yet.', noSellerOrders: 'No new order requests yet.',
     newOrderNotification: 'New order request', orderedItems: 'requested these products:',
     viewOrderRequests: 'Review requests',
@@ -326,7 +326,7 @@ const copy = {
     paymentInfo: 'ऑर्डर पहुँचने पर विक्रेता को भुगतान करें। ऑनलाइन भुगतान नहीं लिया जाएगा।',
     backCart: 'कार्ट पर वापस जाएँ', dashboard: 'मेरा डैशबोर्ड', myOrders: 'मेरे ऑर्डर', purchases: 'मेरी खरीदारी',
     sellerDashboard: 'विक्रेता डैशबोर्ड', welcome: 'आपका Artrekha स्थान',
-    myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध',
+    myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध', openSection: 'पेज खोलें',
     noListings: 'आपने अभी कोई उत्पाद सूचीबद्ध नहीं किया है।', noSellerOrders: 'अभी कोई नया ऑर्डर अनुरोध नहीं है।',
     newOrderNotification: 'नया ऑर्डर अनुरोध', orderedItems: 'ने ये उत्पाद माँगे हैं:',
     viewOrderRequests: 'अनुरोध देखें',
@@ -471,6 +471,7 @@ function App() {
   const [checkoutError, setCheckoutError] = useState('')
   const [checkoutConfirmation, setCheckoutConfirmation] = useState([])
   const [dashboardData, setDashboardData] = useState({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], driverOrders: [], tracking: [] })
+  const [dashboardView, setDashboardView] = useState('overview')
   const [dashboardLoading, setDashboardLoading] = useState(false)
   const [dashboardError, setDashboardError] = useState('')
   const [dashboardNotice, setDashboardNotice] = useState('')
@@ -705,10 +706,18 @@ function App() {
 
   function navigate(nextPage) {
     setPage(nextPage)
+    if (nextPage === 'dashboard') setDashboardView('overview')
     if (nextPage !== 'checkout') setCheckoutConfirmation([])
     setMobileMenu(false)
     setAuthError('')
     setAuthNotice('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function navigateDashboardView(nextView) {
+    setDashboardView(nextView)
+    setDashboardError('')
+    setDashboardNotice('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -1473,10 +1482,13 @@ function App() {
 
     return (
       <main className="page-main inner-page dashboard-page">
+        {dashboardView !== 'overview' && <button className="back-link" type="button" onClick={() => navigateDashboardView('overview')}><Icon name="back" size={16} /> {t.dashboard}</button>}
         <div className="page-intro-row">
           <div>
             <span className="eyebrow muted-eyebrow">{t.welcome}</span>
-            <h1>{authUser ? `${t.dashboard}, ${authUser.user_metadata?.full_name || authUser.email}` : t.dashboard}</h1>
+            <h1>{dashboardView === 'overview'
+              ? (authUser ? `${t.dashboard}, ${authUser.user_metadata?.full_name || authUser.email}` : t.dashboard)
+              : dashboardView === 'listings' ? t.myListings : dashboardView === 'incoming-orders' ? t.incomingOrders : t.buyerOrders}</h1>
             <p>{authUser ? `${t.signedInAs} ${authUser.email}` : t.accountRequired}</p>
           </div>
           {authUser
@@ -1488,17 +1500,30 @@ function App() {
         {dashboardLoading && <div className="catalog-loading">{t.dashboardLoading}</div>}
         {authUser && !dashboardLoading && (
           <>
-            {pendingSellerOrders.length > 0 && (
+            {dashboardView === 'overview' && pendingSellerOrders.length > 0 && (
               <div className="seller-order-notification" role="status">
                 <span className="seller-order-notification-icon"><Icon name="message" size={23} /></span>
                 <div>
                   <strong>{t.newOrderNotification} · {pendingSellerOrders.length}</strong>
                   <p><b>{pendingSellerOrders[0].shipping_name}</b> {t.orderedItems} <b>{dashboardData.sellerItems.filter((item) => item.order_id === pendingSellerOrders[0].id).map((item) => item.product_name).join(', ')}</b></p>
                 </div>
-                <button className="button-secondary" type="button" onClick={() => document.getElementById('incoming-orders')?.scrollIntoView({ behavior: 'smooth' })}>{t.viewOrderRequests}</button>
+                <button className="button-secondary" type="button" onClick={() => navigateDashboardView('incoming-orders')}>{t.viewOrderRequests}</button>
               </div>
             )}
-            <section className="dashboard-section">
+            {dashboardView === 'overview' && (
+              <nav className="dashboard-navigation-grid" aria-label={t.dashboard}>
+                <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('listings')}>
+                  <span>{t.myListings}</span><strong>{dashboardData.listings.length}</strong><small>{t.openSection} <Icon name="arrow" size={15} /></small>
+                </button>
+                <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('incoming-orders')}>
+                  <span>{t.incomingOrders}</span><strong>{pendingSellerOrders.length}</strong><small>{t.openSection} <Icon name="arrow" size={15} /></small>
+                </button>
+                <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('buyer-orders')}>
+                  <span>{t.buyerOrders}</span><strong>{dashboardData.buyerOrders.length}</strong><small>{t.openSection} <Icon name="arrow" size={15} /></small>
+                </button>
+              </nav>
+            )}
+            {dashboardView === 'listings' && <section className="dashboard-section">
               <div className="dashboard-section-heading">
                 <h2>{t.myListings}</h2>
                 <button className="button-secondary dashboard-add-listing" type="button" onClick={() => { setListingSuccess(false); setListingError(''); navigate('listing') }}>{t.startListing}</button>
@@ -1523,9 +1548,9 @@ function App() {
                     )
                   })}
                 </div>}
-            </section>
+            </section>}
 
-            <section className="dashboard-section" id="incoming-orders">
+            {dashboardView === 'incoming-orders' && <section className="dashboard-section" id="incoming-orders">
               <div className="dashboard-section-heading">
                 <h2>{t.incomingOrders}</h2>
                 <span>{dashboardData.sellerOrders.filter((order) => order.order_status === 'pending').length}</span>
@@ -1586,9 +1611,9 @@ function App() {
                     )
                   })}
                 </div>}
-            </section>
+            </section>}
 
-            <section className="dashboard-section">
+            {dashboardView === 'buyer-orders' && <section className="dashboard-section">
               <div className="dashboard-section-heading"><h2>{t.buyerOrders}</h2><span>{dashboardData.buyerOrders.length}</span></div>
               {dashboardData.buyerOrders.length === 0
                 ? <p className="dashboard-section-empty">{t.noBuyerOrders}</p>
@@ -1625,7 +1650,7 @@ function App() {
                     )
                   })}
                 </div>}
-            </section>
+            </section>}
           </>
         )}
       </main>
