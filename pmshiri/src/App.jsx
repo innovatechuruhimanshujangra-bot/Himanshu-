@@ -8,6 +8,7 @@ import {
   fetchAdminProducts,
   fetchAdminProfiles,
   fetchBuyerOrderReviews,
+  fetchBuyerPlatformReviews,
   createPendingProduct,
   createOrderRequests,
   cancelBuyerOrderRequest,
@@ -17,6 +18,7 @@ import {
   fetchBuyerOrders,
   fetchCurrentProfile,
   fetchOrderTracking,
+  fetchPlatformRatingSummary,
   fetchPublicProducts,
   fetchSellerOrderItems,
   fetchSellerOrders,
@@ -32,10 +34,11 @@ import {
   updateAdminProductStatus,
   updateAdminAccount,
   submitBuyerOrderReview,
-  updateSellerLocation,
-  startSellerDelivery,
+  submitPlatformReview,
   uploadListingAssets,
   respondToSellerOrder,
+  startSellerDelivery,
+  markSellerDeliveryHalfway,
   verifyEmailToken,
 } from './lib/supabase'
 import './App.css'
@@ -253,6 +256,13 @@ function getDaysUntilDelivery(value) {
   return Math.max(0, Math.ceil((deliveryDate.getTime() - today.getTime()) / 86_400_000))
 }
 
+function toLocalDateTimeInput(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
 function formatTravelDuration(seconds, language) {
   const minutes = Math.max(1, Math.ceil(seconds / 60))
   const hours = Math.floor(minutes / 60)
@@ -305,6 +315,7 @@ const copy = {
     cancelledByBuyer: 'Cancelled by buyer', buyerCancelledNotice: 'The buyer cancelled this order.',
     orderAcceptedNotice: 'The seller accepted your order.', orderDeclinedNotice: 'The seller declined your order.',
     orderShippedNotice: 'Your order is on the way.', orderDeliveredNotice: 'Your order was delivered. Confirm when you have received it.',
+    orderHalfwayNotice: 'The seller has marked your order halfway to you.',
     orderComplete: 'Order complete', completeOrder: 'Confirm order received', orderCompleteSuccess: 'Your order is now complete.',
     buyerCompletedNotice: 'The buyer confirmed this order as complete.', deliveryRoute: 'Delivery route',
     distanceRemaining: 'Approx. distance remaining', routeProgress: 'Route progress',
@@ -315,7 +326,19 @@ const copy = {
     waitingForRoute: 'Tracking will begin when the seller shares the first location.',
     routeUnavailable: 'Road route is temporarily unavailable. Location updates will continue.',
     routePrivacyNote: 'Opening live road directions sends the route endpoints to the public routing service.',
-    deliveryEstimatePending: 'The seller has not set an estimated delivery date yet.',
+    deliveryEstimatePending: 'The seller will handle delivery; contact them for an update.',
+    deliveryEtaLabel: 'Expected arrival time', startDelivery: 'Start delivery',
+    deliveryProgressLabel: 'Delivery progress',
+    markHalfway: 'Mark halfway reached', markArrived: 'Mark arrived at buyer',
+    chooseFutureEta: 'Choose an expected arrival time in the future.',
+    deliveryAccepted: 'Accepted — waiting for the seller to start delivery.',
+    deliveryOnWay: 'Seller is on the way.', deliveryHalfway: 'Seller marked the halfway point.',
+    deliveryArrived: 'Seller marked the order arrived. Confirm when it is in your hands.',
+    deliveryNotStarted: 'Delivery has not started yet.',
+    platformRatingTitle: 'How would you rate Artrekha?',
+    ratePlatform: 'Rate the app', platformRatingSaved: 'Thanks for rating Artrekha.',
+    platformRatingSummary: 'App rating', platformRatingCount: 'ratings',
+    platformRatingEmpty: 'No app ratings yet.', platformRatingUnavailable: 'App rating is temporarily unavailable.',
     routeStartPoint: 'Seller start', routeEndPoint: 'Buyer destination',
     placeOrder: 'Place cash-on-delivery order', paymentPending: 'Cash on delivery',
     paymentInfo: 'Pay the seller when your order arrives. No online payment is collected.',
@@ -335,7 +358,7 @@ const copy = {
     accountActiveStatus: 'Active', confirmBanAccount: 'Ban this account from using the marketplace?',
     accountSaving: 'Saving account changes…', accountUpdated: 'Account updated.',
     accountBannedMessage: 'This account is banned from using the marketplace.',
-    ratePurchase: 'Rate your completed purchase', saveRating: 'Save rating', ratingSaved: 'Your rating was saved.',
+    ratePurchase: 'Rate the seller', saveRating: 'Save seller rating', ratingSaved: 'Your rating was saved.',
     stars: 'stars',
     rejectedStatus: 'Rejected', pendingStatus: 'Pending',
     myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests', openSection: 'Open page',
@@ -349,15 +372,12 @@ const copy = {
     listingDeleted: 'Listing deleted.', listingPublished: 'Published', listingPending: 'Pending upload',
     orderRequestSent: 'Cash-on-delivery order placed. The seller will review your request.',
     orderStatus: 'Status', orderTotal: 'Order total', buyerLabel: 'Buyer',
-    acceptOrder: 'Accept order', rejectOrder: 'Decline', orderAccepted: 'Order accepted. Delivery details are now available.',
+    acceptOrder: 'Accept order', rejectOrder: 'Decline', orderAccepted: "Order accepted. Any location shared by the buyer and delivery details are now available.",
     orderRejected: 'Order request declined.', deliveryDetails: 'Delivery details',
     cashOnDelivery: 'Cash on delivery', orderShipped: 'Out for delivery', orderDelivered: 'Delivered',
-    startSellerDelivery: 'Start delivery', sellerDelivery: 'Delivery handled by seller',
-    estimatedDelivery: 'Estimated delivery date', deliveryStarted: 'Delivery started. Share your location to update the buyer.',
-    startTracking: 'Start or resume location sharing', trackingActive: 'Sharing live location', markDelivered: 'Mark delivered',
-    trackingStarted: 'Live location sharing started.', deliveryCompleted: 'Delivery marked complete.',
-    sellerTrackingInfo: 'Share your live location while delivering. The buyer can see progress.',
-    waitingForSeller: 'Waiting for the seller to start location sharing.', trackingMap: 'Live seller location',
+    sellerDelivery: 'Delivery handled by seller', markDelivered: 'Mark delivered',
+    deliveryCompleted: 'Order marked as arrived. The buyer must confirm receipt to complete it.',
+    waitingForSeller: 'Live tracking is unavailable; the seller will handle delivery.', trackingMap: 'Live seller location',
     openRoute: 'Open route in map', lastLocationUpdate: 'Location updated',
     noBuyerOrders: 'You have not placed any order requests yet.',
     requestPending: 'Waiting for seller response', requestConfirmed: 'Accepted by seller',
@@ -367,7 +387,6 @@ const copy = {
     sellTitle: 'Your work deserves to be seen.', sellText: 'Share your art, notes, and ideas with a community that appreciates the effort.',
     howItWorks: 'A little about selling', sellStep1: 'Tell us about your creation.', sellStep2: 'Add an image and publish your listing.', sellStep3: 'Get discovered by curious buyers.',
     startListing: 'Start a listing', sellerPending: 'Ready to sell',
-    sellerAccountRequired: 'An admin must make your account a seller account before you can create listings.',
     sellerInfo: 'Your listing appears in the marketplace after its required image and files upload.',
     listingName: 'Product name', listingCategory: 'Category', listingPrice: 'Price (₹)',
     listingDescription: 'Tell us about your product',
@@ -383,7 +402,7 @@ const copy = {
     darkMode: 'Dark mode', lightMode: 'Light mode', english: 'English', hindi: 'हिंदी',
     developerPageTitle: 'Developer', developerIntro: 'The people behind Artrekha.',
     notProvided: 'Not provided', homeTab: 'Home', myOrdersTab: 'My orders',
-    sellerRole: 'Seller account', buyerRole: 'Buyer account', driverRole: 'Delivery account', adminRole: 'Administrator', accountOverview: 'Account overview',
+    sellerRole: 'Seller account', buyerRole: 'Buyer account', adminRole: 'Administrator', accountOverview: 'Account overview',
     moreOptions: 'More options', mobileNavigation: 'Main navigation',
     emailAppNotice: 'Review the message in your email app and press Send there.',
     helpSubject: 'Artrekha support request',
@@ -417,6 +436,7 @@ const copy = {
     listingPendingNotice: 'Your listing goes live after the image and required files upload.',
     listingCompleteTitle: 'Your listing is live.',
     backendReady: 'Supabase keys provided', backendMissing: 'Supabase setup required',
+    retry: 'Try again',
   },
   hi: {
     navHome: 'होम', navExplore: 'देखें', navSell: 'बेचना शुरू करें', signIn: 'लॉग इन',
@@ -459,6 +479,7 @@ const copy = {
     cancelledByBuyer: 'खरीदार ने रद्द किया', buyerCancelledNotice: 'खरीदार ने यह ऑर्डर रद्द कर दिया।',
     orderAcceptedNotice: 'विक्रेता ने आपका ऑर्डर स्वीकार किया।', orderDeclinedNotice: 'विक्रेता ने आपका ऑर्डर अस्वीकार किया।',
     orderShippedNotice: 'आपका ऑर्डर रास्ते में है।', orderDeliveredNotice: 'आपका ऑर्डर डिलीवर हो गया है। मिलने के बाद पुष्टि करें।',
+    orderHalfwayNotice: 'विक्रेता ने बताया है कि आपका ऑर्डर आधा रास्ता पहुँच गया है।',
     orderComplete: 'ऑर्डर पूरा', completeOrder: 'ऑर्डर मिला—पूरा करें', orderCompleteSuccess: 'आपका ऑर्डर पूरा हो गया।',
     buyerCompletedNotice: 'खरीदार ने ऑर्डर पूरा होने की पुष्टि की।', deliveryRoute: 'डिलीवरी का रास्ता',
     distanceRemaining: 'लगभग बाकी दूरी', routeProgress: 'रास्ते की प्रगति',
@@ -469,7 +490,19 @@ const copy = {
     waitingForRoute: 'विक्रेता की पहली लोकेशन साझा होने पर ट्रैकिंग शुरू होगी।',
     routeUnavailable: 'सड़क का रास्ता अभी उपलब्ध नहीं है। लोकेशन अपडेट जारी रहेंगे।',
     routePrivacyNote: 'लाइव सड़क रास्ता खोलने पर शुरुआती और अंतिम लोकेशन सार्वजनिक रूटिंग सेवा को भेजी जाती है।',
-    deliveryEstimatePending: 'विक्रेता ने अभी डिलीवरी की अनुमानित तारीख नहीं दी है।',
+    deliveryEstimatePending: 'विक्रेता डिलीवरी करेगा; जानकारी के लिए उससे संपर्क करें।',
+    deliveryEtaLabel: 'पहुँचने का अनुमानित समय', startDelivery: 'डिलीवरी शुरू करें',
+    deliveryProgressLabel: 'डिलीवरी की प्रगति',
+    markHalfway: 'आधा रास्ता पूरा चिह्नित करें', markArrived: 'खरीदार के पास पहुँचा चिह्नित करें',
+    chooseFutureEta: 'भविष्य का अनुमानित पहुँचने का समय चुनें।',
+    deliveryAccepted: 'स्वीकार हुआ — विक्रेता के डिलीवरी शुरू करने का इंतज़ार है।',
+    deliveryOnWay: 'विक्रेता रास्ते में है।', deliveryHalfway: 'विक्रेता ने आधा रास्ता पूरा चिह्नित किया।',
+    deliveryArrived: 'विक्रेता ने ऑर्डर पहुँचा हुआ चिह्नित किया। सामान मिलने पर पुष्टि करें।',
+    deliveryNotStarted: 'डिलीवरी अभी शुरू नहीं हुई है।',
+    platformRatingTitle: 'आप Artrekha ऐप को कितनी रेटिंग देंगे?',
+    ratePlatform: 'ऐप को रेट करें', platformRatingSaved: 'Artrekha को रेट करने के लिए धन्यवाद।',
+    platformRatingSummary: 'ऐप रेटिंग', platformRatingCount: 'रेटिंग',
+    platformRatingEmpty: 'अभी ऐप की कोई रेटिंग नहीं है।', platformRatingUnavailable: 'ऐप रेटिंग अभी उपलब्ध नहीं है।',
     routeStartPoint: 'विक्रेता की शुरुआत', routeEndPoint: 'खरीदार का पता',
     placeOrder: 'कैश ऑन डिलीवरी ऑर्डर करें', paymentPending: 'कैश ऑन डिलीवरी',
     paymentInfo: 'ऑर्डर पहुँचने पर विक्रेता को भुगतान करें। ऑनलाइन भुगतान नहीं लिया जाएगा।',
@@ -489,7 +522,7 @@ const copy = {
     accountActiveStatus: 'सक्रिय', confirmBanAccount: 'इस अकाउंट को मार्केटप्लेस इस्तेमाल करने से रोकें?',
     accountSaving: 'अकाउंट अपडेट हो रहा है…', accountUpdated: 'अकाउंट अपडेट हो गया।',
     accountBannedMessage: 'यह अकाउंट मार्केटप्लेस इस्तेमाल नहीं कर सकता।',
-    ratePurchase: 'पूरी हुई खरीदारी को रेट करें', saveRating: 'रेटिंग सेव करें', ratingSaved: 'आपकी रेटिंग सेव हो गई।',
+    ratePurchase: 'विक्रेता को रेट करें', saveRating: 'विक्रेता की रेटिंग सेव करें', ratingSaved: 'आपकी रेटिंग सेव हो गई।',
     stars: 'स्टार',
     rejectedStatus: 'अस्वीकृत', pendingStatus: 'बाकी',
     myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध', openSection: 'पेज खोलें',
@@ -503,15 +536,12 @@ const copy = {
     listingDeleted: 'लिस्टिंग हटा दी गई।', listingPublished: 'प्रकाशित', listingPending: 'अपलोड बाकी',
     orderRequestSent: 'कैश ऑन डिलीवरी ऑर्डर भेज दिया। विक्रेता आपके अनुरोध की पुष्टि करेगा।',
     orderStatus: 'स्थिति', orderTotal: 'ऑर्डर कुल', buyerLabel: 'खरीदार',
-    acceptOrder: 'ऑर्डर स्वीकारें', rejectOrder: 'मना करें', orderAccepted: 'ऑर्डर स्वीकार हुआ। अब डिलीवरी की जानकारी दिखेगी।',
+    acceptOrder: 'ऑर्डर स्वीकारें', rejectOrder: 'मना करें', orderAccepted: 'ऑर्डर स्वीकार हुआ। खरीदार ने लोकेशन साझा की है तो वह और डिलीवरी की जानकारी अब उपलब्ध है।',
     orderRejected: 'ऑर्डर अनुरोध अस्वीकार किया।', deliveryDetails: 'डिलीवरी की जानकारी',
     cashOnDelivery: 'कैश ऑन डिलीवरी', orderShipped: 'डिलीवरी के लिए निकल गया', orderDelivered: 'डिलीवर हो गया',
-    startSellerDelivery: 'डिलीवरी शुरू करें', sellerDelivery: 'डिलीवरी विक्रेता करेगा',
-    estimatedDelivery: 'डिलीवरी की अनुमानित तारीख', deliveryStarted: 'डिलीवरी शुरू हुई। खरीदार को अपडेट देने के लिए लोकेशन साझा करें।',
-    startTracking: 'लोकेशन साझा करना शुरू/फिर शुरू करें', trackingActive: 'लाइव लोकेशन साझा हो रही है', markDelivered: 'डिलीवर हुआ चिह्नित करें',
-    trackingStarted: 'लाइव लोकेशन साझा करना शुरू हुआ।', deliveryCompleted: 'डिलीवरी पूरी चिह्नित हुई।',
-    sellerTrackingInfo: 'डिलीवरी करते समय लाइव लोकेशन साझा करें। खरीदार प्रगति देख पाएगा।',
-    waitingForSeller: 'विक्रेता के लोकेशन साझा करना शुरू करने का इंतज़ार है।', trackingMap: 'विक्रेता की लाइव लोकेशन',
+    sellerDelivery: 'डिलीवरी विक्रेता करेगा', markDelivered: 'डिलीवर हुआ चिह्नित करें',
+    deliveryCompleted: 'ऑर्डर पहुँचा हुआ चिह्नित है। इसे पूरा करने के लिए खरीदार को मिलने की पुष्टि करनी होगी।',
+    waitingForSeller: 'लाइव ट्रैकिंग उपलब्ध नहीं है; विक्रेता डिलीवरी करेगा।', trackingMap: 'विक्रेता की लाइव लोकेशन',
     openRoute: 'मैप में रास्ता खोलें', lastLocationUpdate: 'लोकेशन अपडेट',
     noBuyerOrders: 'आपने अभी कोई ऑर्डर अनुरोध नहीं भेजा है।',
     requestPending: 'विक्रेता के जवाब का इंतज़ार', requestConfirmed: 'विक्रेता ने स्वीकार किया',
@@ -521,7 +551,6 @@ const copy = {
     sellTitle: 'आपकी रचना सबको दिखनी चाहिए।', sellText: 'अपनी कला, नोट्स और विचार ऐसे लोगों से साझा करें जो आपकी मेहनत की कद्र करें।',
     howItWorks: 'बेचने के बारे में', sellStep1: 'अपनी रचना के बारे में बताएँ।', sellStep2: 'तस्वीर जोड़ें और सूची प्रकाशित करें।', sellStep3: 'जिज्ञासु खरीदारों तक पहुँचें।',
     startListing: 'सूची बनाएँ', sellerPending: 'बेचना शुरू करें',
-    sellerAccountRequired: 'लिस्टिंग बनाने से पहले एडमिन को आपका अकाउंट विक्रेता अकाउंट बनाना होगा।',
     sellerInfo: 'ज़रूरी तस्वीर और फ़ाइलें अपलोड होते ही आपकी लिस्टिंग मार्केटप्लेस पर दिखेगी।',
     listingName: 'उत्पाद का नाम', listingCategory: 'श्रेणी', listingPrice: 'कीमत (₹)',
     listingDescription: 'अपने उत्पाद के बारे में बताएँ',
@@ -537,7 +566,7 @@ const copy = {
     darkMode: 'डार्क मोड', lightMode: 'लाइट मोड', english: 'English', hindi: 'हिंदी',
     developerPageTitle: 'डेवलपर', developerIntro: 'Artrekha बनाने वाली टीम।',
     notProvided: 'जानकारी उपलब्ध नहीं', homeTab: 'होम', myOrdersTab: 'मेरे ऑर्डर',
-    sellerRole: 'विक्रेता अकाउंट', buyerRole: 'खरीदार अकाउंट', driverRole: 'डिलीवरी अकाउंट', adminRole: 'एडमिन', accountOverview: 'अकाउंट की जानकारी',
+    sellerRole: 'विक्रेता अकाउंट', buyerRole: 'खरीदार अकाउंट', adminRole: 'एडमिन', accountOverview: 'अकाउंट की जानकारी',
     moreOptions: 'और विकल्प', mobileNavigation: 'मुख्य नेविगेशन',
     emailAppNotice: 'ईमेल ऐप में संदेश जाँचें और वहाँ से भेजें।',
     helpSubject: 'Artrekha सहायता अनुरोध',
@@ -571,6 +600,7 @@ const copy = {
     listingPendingNotice: 'तस्वीर और ज़रूरी फ़ाइलें अपलोड होते ही आपकी लिस्टिंग लाइव होगी।',
     listingCompleteTitle: 'आपकी लिस्टिंग लाइव है।',
     backendReady: 'Supabase keys दी गई हैं', backendMissing: 'Supabase सेटअप ज़रूरी है',
+    retry: 'फिर कोशिश करें',
   },
 }
 
@@ -583,6 +613,23 @@ const readStored = (key, fallback) => {
     return value ?? fallback
   } catch {
     return fallback
+  }
+}
+const dashboardViews = ['overview', 'listings', 'incoming-orders', 'buyer-orders', 'admin']
+const initialPage = readStored('minisells-page', 'home') === 'dashboard' ? 'dashboard' : 'home'
+const storedDashboardView = readStored('minisells-dashboard-view', 'overview')
+const initialDashboardView = dashboardViews.includes(storedDashboardView) ? storedDashboardView : 'overview'
+const readOrderStatusSnapshot = (userId) => {
+  try {
+    const stored = window.localStorage.getItem(`minisells-order-status:${userId}`)
+    if (!stored) return null
+    const snapshot = JSON.parse(stored)
+    return {
+      seller: new Map(snapshot.seller),
+      buyer: new Map(snapshot.buyer),
+    }
+  } catch {
+    return null
   }
 }
 const readCart = (key) => {
@@ -622,7 +669,7 @@ function Icon({ name, size = 20 }) {
 function App() {
   const [language, setLanguage] = useState(() => readStored('minisells-language', 'en'))
   const [theme, setTheme] = useState(() => readStored('minisells-theme', 'light'))
-  const [page, setPage] = useState('home')
+  const [page, setPage] = useState(initialPage)
   const [authMode, setAuthMode] = useState('login')
   const [authForm, setAuthForm] = useState({ name: '', email: '', phone: '', password: '', confirmPassword: '', acceptedTerms: false })
   const [authUser, setAuthUser] = useState(null)
@@ -655,14 +702,14 @@ function App() {
   const [checkoutConfirmation, setCheckoutConfirmation] = useState(null)
   const [dashboardData, setDashboardData] = useState({
     profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
-    adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [],
+    adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [], platformReviews: [],
   })
   const [profileData, setProfileData] = useState(null)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [notificationOrders, setNotificationOrders] = useState({ sellerOrders: [], buyerOrders: [] })
   const [siteNotification, setSiteNotification] = useState(null)
-  const [dashboardView, setDashboardView] = useState('overview')
+  const [dashboardView, setDashboardView] = useState(initialDashboardView)
   const [sellerOrderFilter, setSellerOrderFilter] = useState('requests')
   const [dashboardLoading, setDashboardLoading] = useState(false)
   const [dashboardError, setDashboardError] = useState('')
@@ -670,8 +717,10 @@ function App() {
   const [dashboardRefresh, setDashboardRefresh] = useState(0)
   const [dashboardAction, setDashboardAction] = useState('')
   const [ratingDrafts, setRatingDrafts] = useState({})
-  const [deliveryDates, setDeliveryDates] = useState({})
-  const [trackingOrderId, setTrackingOrderId] = useState('')
+  const [platformRatingDrafts, setPlatformRatingDrafts] = useState({})
+  const [deliveryEstimates, setDeliveryEstimates] = useState({})
+  const [platformRating, setPlatformRating] = useState(null)
+  const [platformRatingError, setPlatformRatingError] = useState('')
   const [trackingExpandedOrderIds, setTrackingExpandedOrderIds] = useState({})
   const [roadRoutes, setRoadRoutes] = useState({})
   const [helpMailLink, setHelpMailLink] = useState('')
@@ -727,7 +776,7 @@ function App() {
       setProfileLoading(false)
       setDashboardData({
         profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
-        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [], platformReviews: [],
       })
       setDashboardLoading(false)
       setDashboardAction('')
@@ -736,7 +785,6 @@ function App() {
       setNotificationOrders({ sellerOrders: [], buyerOrders: [] })
       setSiteNotification(null)
       setNotificationPanelOpen(false)
-      setTrackingOrderId('')
       setTrackingExpandedOrderIds({})
       setAuthForm((current) => ({ ...current, password: '', confirmPassword: '' }))
       setAuthMode('login')
@@ -814,14 +862,15 @@ function App() {
           fetchBuyerOrders(authUser.id, token),
         ])
         const buyerOrderIds = buyerOrders.map((order) => order.id)
-        const [buyerItems, buyerReviews] = await Promise.all([
+        const [buyerItems, buyerReviews, platformReviews] = await Promise.all([
           fetchBuyerOrderItems(token, buyerOrderIds),
           fetchBuyerOrderReviews(token, buyerOrderIds),
+          fetchBuyerPlatformReviews(token, buyerOrderIds),
         ])
         if (active) {
           setDashboardData({
             profile, listings: [], sellerOrders: [], sellerItems: [], buyerOrders, buyerItems, tracking: [],
-            adminProducts, adminOrders, adminOrderItems, adminProfiles, buyerReviews,
+            adminProducts, adminOrders, adminOrderItems, adminProfiles, buyerReviews, platformReviews,
           })
           setDashboardView('admin')
         }
@@ -834,14 +883,18 @@ function App() {
         fetchBuyerOrders(authUser.id, token),
       ])
       const buyerOrderIds = buyerOrders.map((order) => order.id)
-      const [buyerItems, buyerReviews] = await Promise.all([
+      const [buyerItems, buyerReviews, platformReviews] = await Promise.all([
         fetchBuyerOrderItems(token, buyerOrderIds),
         fetchBuyerOrderReviews(token, buyerOrderIds),
+        fetchBuyerPlatformReviews(token, buyerOrderIds),
       ])
-      if (active) setDashboardData({
-        profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, tracking: [],
-        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews,
-      })
+      if (active) {
+        if (dashboardView === 'admin') setDashboardView('overview')
+        setDashboardData({
+          profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, tracking: [],
+          adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews, platformReviews,
+        })
+      }
     }
 
     loadDashboard()
@@ -868,7 +921,7 @@ function App() {
 
     let active = true
     let requestInFlight = false
-    orderStatusSnapshot.current = null
+    orderStatusSnapshot.current = readOrderStatusSnapshot(authUser.id)
 
     const refreshOrderNotifications = async () => {
       if (requestInFlight) return
@@ -907,22 +960,39 @@ function App() {
           }
           if (!nextNotification) {
             for (const order of buyerOrders) {
-              const previousStatus = previous.buyer.get(order.id)
-              if (previousStatus === order.order_status) continue
-              if (order.order_status === 'confirmed') nextNotification = { type: 'order_accepted', orderId: order.id }
-              else if (order.order_status === 'cancelled') nextNotification = { type: 'order_declined', orderId: order.id }
-              else if (order.order_status === 'cancelled_by_buyer') nextNotification = { type: 'buyer_cancelled_by_me', orderId: order.id }
-              else if (order.order_status === 'shipped') nextNotification = { type: 'order_shipped', orderId: order.id }
-              else if (order.order_status === 'delivered') nextNotification = { type: 'order_delivered', orderId: order.id }
+              const previousOrder = previous.buyer.get(order.id)
+              if (!previousOrder) continue
+              if (previousOrder.delivery_stage !== order.delivery_stage) {
+                if (order.delivery_stage === 'halfway') nextNotification = { type: 'order_halfway', orderId: order.id }
+                else if (order.delivery_stage === 'arrived') nextNotification = { type: 'order_delivered', orderId: order.id }
+                else if (order.delivery_stage === 'on_the_way') nextNotification = { type: 'order_shipped', orderId: order.id }
+              }
+              if (!nextNotification && previousOrder.order_status !== order.order_status) {
+                if (order.order_status === 'confirmed') nextNotification = { type: 'order_accepted', orderId: order.id }
+                else if (order.order_status === 'cancelled') nextNotification = { type: 'order_declined', orderId: order.id }
+                else if (order.order_status === 'cancelled_by_buyer') nextNotification = { type: 'buyer_cancelled_by_me', orderId: order.id }
+                else if (order.order_status === 'shipped') nextNotification = { type: 'order_shipped', orderId: order.id }
+                else if (order.order_status === 'delivered') nextNotification = { type: 'order_delivered', orderId: order.id }
+              }
               if (nextNotification) break
             }
           }
         }
 
-        orderStatusSnapshot.current = {
+        const nextSnapshot = {
           seller: new Map(sellerOrders.map((order) => [order.id, order.order_status])),
-          buyer: new Map(buyerOrders.map((order) => [order.id, order.order_status])),
+          buyer: new Map(buyerOrders.map((order) => [order.id, {
+            order_status: order.order_status,
+            delivery_stage: order.delivery_stage,
+          }])),
         }
+        orderStatusSnapshot.current = nextSnapshot
+        try {
+          window.localStorage.setItem(`minisells-order-status:${authUser.id}`, JSON.stringify({
+            seller: [...nextSnapshot.seller],
+            buyer: [...nextSnapshot.buyer],
+          }))
+        } catch { /* Notification restoration is optional. */ }
         setNotificationOrders({ sellerOrders, buyerOrders })
         setDashboardData((current) => ({ ...current, sellerOrders, buyerOrders }))
         if (nextNotification) setSiteNotification(nextNotification)
@@ -1007,48 +1077,6 @@ function App() {
   }, [page, authUser, expandedTrackingKey, expandedRouteTargetsKey])
 
   useEffect(() => {
-    if (!trackingOrderId) return undefined
-    if (!navigator.geolocation) {
-      setDashboardError(t.locationUnavailable)
-      setTrackingOrderId('')
-      return undefined
-    }
-
-    let active = true
-    let lastSentAt = 0
-    let started = false
-    const watchId = navigator.geolocation.watchPosition(async ({ coords }) => {
-      const now = Date.now()
-      if (now - lastSentAt < 5_000) return
-      lastSentAt = now
-      try {
-        const token = await getAccessToken()
-        if (!token) throw new Error(t.authTryAgain)
-        await updateSellerLocation(trackingOrderId, coords.latitude, coords.longitude, token)
-        if (active && !started) {
-          started = true
-          setDashboardNotice(t.trackingStarted)
-          setDashboardRefresh((current) => current + 1)
-        }
-      } catch (error) {
-        if (active) {
-          setDashboardError(error.message || t.authTryAgain)
-          setTrackingOrderId('')
-        }
-      }
-    }, (error) => {
-      if (!active) return
-      setDashboardError(error.code === 1 ? t.locationPermissionDenied : t.locationUnavailable)
-      setTrackingOrderId('')
-    }, { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 })
-
-    return () => {
-      active = false
-      navigator.geolocation.clearWatch(watchId)
-    }
-  }, [trackingOrderId])
-
-  useEffect(() => {
     if (!authUser) return
     setCheckoutForm((current) => ({
       ...current,
@@ -1096,6 +1124,26 @@ function App() {
     if (cartState.key !== cartKey) return
     try { window.localStorage.setItem(cartKey, JSON.stringify(cartState.items)) } catch { /* Storage is optional. */ }
   }, [cartKey, cartState])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('minisells-page', page === 'dashboard' ? 'dashboard' : 'home')
+      if (page === 'dashboard') window.localStorage.setItem('minisells-dashboard-view', dashboardView)
+    } catch { /* View restoration is optional. */ }
+  }, [page, dashboardView])
+
+  useEffect(() => {
+    if (!supabaseConfigured) return undefined
+    let active = true
+    fetchPlatformRatingSummary()
+      .then((summary) => {
+        if (!active) return
+        setPlatformRating(summary)
+        setPlatformRatingError('')
+      })
+      .catch((error) => { if (active) setPlatformRatingError(error.message || t.authTryAgain) })
+    return () => { active = false }
+  }, [t.authTryAgain])
 
   useEffect(() => {
     if (!toast) return undefined
@@ -1247,7 +1295,7 @@ function App() {
       setAuthUser(null)
       setDashboardData({
         profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
-        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [], platformReviews: [],
       })
       setDashboardRefresh(0)
       setDashboardNotice('')
@@ -1260,8 +1308,6 @@ function App() {
       setTrackingExpandedOrderIds({})
       setListingSuccess(false)
       setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null, locationAccuracy: null })
-      setDeliveryDates({})
-      setTrackingOrderId('')
       setAuthForm({ name: '', email: '', phone: '', password: '', confirmPassword: '', acceptedTerms: false })
       navigate('home')
     } catch (error) {
@@ -1461,6 +1507,30 @@ function App() {
     }
   }
 
+  async function submitPlatformOrderRating(orderId, rating) {
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await submitPlatformReview(orderId, rating, token)
+      setPlatformRatingDrafts((current) => ({ ...current, [orderId]: rating }))
+      setDashboardNotice(t.platformRatingSaved)
+      setDashboardRefresh((current) => current + 1)
+      fetchPlatformRatingSummary()
+        .then((summary) => {
+          setPlatformRating(summary)
+          setPlatformRatingError('')
+        })
+        .catch((error) => setPlatformRatingError(error.message || t.authTryAgain))
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
   async function cancelBuyerOrder(orderId) {
     if (!window.confirm(t.cancelOrderConfirm)) return
     setDashboardAction(orderId)
@@ -1543,16 +1613,38 @@ function App() {
     }
   }
 
-  async function startSellerDeliveryOrder(orderId) {
+  async function beginSellerDelivery(orderId, estimatedDeliveryInput) {
+    const estimatedDeliveryAt = new Date(estimatedDeliveryInput)
+    if (!estimatedDeliveryInput || Number.isNaN(estimatedDeliveryAt.getTime()) || estimatedDeliveryAt <= new Date()) {
+      setDashboardError(t.chooseFutureEta)
+      return
+    }
+
     setDashboardAction(orderId)
     setDashboardError('')
     setDashboardNotice('')
     try {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
-      await startSellerDelivery(orderId, deliveryDates[orderId] || null, token)
-      setDashboardNotice(t.deliveryStarted)
-      setTrackingOrderId(orderId)
+      await startSellerDelivery(orderId, estimatedDeliveryAt.toISOString(), token)
+      setDashboardNotice(t.orderShippedNotice)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  async function markSellerDeliveryAsHalfway(orderId) {
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await markSellerDeliveryHalfway(orderId, token)
+      setDashboardNotice(t.orderHalfwayNotice)
       setDashboardRefresh((current) => current + 1)
     } catch (error) {
       setDashboardError(error.message || t.authTryAgain)
@@ -1569,7 +1661,6 @@ function App() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
       await completeSellerDelivery(orderId, token)
-      setTrackingOrderId('')
       setDashboardNotice(t.deliveryCompleted)
       setDashboardRefresh((current) => current + 1)
     } catch (error) {
@@ -1577,12 +1668,6 @@ function App() {
     } finally {
       setDashboardAction('')
     }
-  }
-
-  function resumeSellerTracking(orderId) {
-    setDashboardError('')
-    setDashboardNotice('')
-    setTrackingOrderId(orderId)
   }
 
   async function submitListing(event) {
@@ -1618,6 +1703,7 @@ function App() {
         ...draft,
         sellerId: authUser.id,
       }, accessToken)
+      if (!createdProduct?.id) throw new Error('The listing could not be saved. Please try again.')
       const uploadToken = await getAccessToken()
       if (!uploadToken) throw new Error(t.authTryAgain)
       const uploaded = await uploadListingAssets({
@@ -1709,6 +1795,8 @@ function App() {
               ? t.orderDeclinedNotice
               : siteNotification?.type === 'order_shipped'
                 ? t.orderShippedNotice
+                : siteNotification?.type === 'order_halfway'
+                  ? t.orderHalfwayNotice
                 : siteNotification?.type === 'order_delivered'
                   ? t.orderDeliveredNotice
                 : ''
@@ -1904,6 +1992,13 @@ function App() {
           <div><span className="home-value-icon"><Icon name="sparkle" size={17} /></span><span>{t.madeByStudents}</span></div>
           <div><span className="home-value-icon"><Icon name="heart" size={17} /></span><span>{t.thoughtfullyFound}</span></div>
           <div><span className="home-value-icon"><Icon name="bag" size={17} /></span><span>{t.cashOnDeliveryOrders}</span></div>
+          <div><span className="home-value-icon"><Icon name="star" size={16} /></span><span>
+            {platformRatingError
+              ? t.platformRatingUnavailable
+              : platformRating?.rating_count > 0
+                ? `${t.platformRatingSummary}: ${Number(platformRating.average_rating).toFixed(1)} · ${platformRating.rating_count} ${t.platformRatingCount}`
+                : t.platformRatingEmpty}
+          </span></div>
         </section>
         <section className="home-actions" aria-label="Explore Artrekha">
           <button type="button" className="action-card action-buy" onClick={() => { setCategory('all'); navigate('market') }}>
@@ -2142,8 +2237,10 @@ function App() {
 
   function formatDeliveryDate(value) {
     if (!value) return ''
-    const date = new Date(`${String(value).slice(0, 10)}T00:00:00`)
-    return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')
+    const date = new Date(value)
+    return Number.isNaN(date.getTime())
+      ? ''
+      : date.toLocaleString(language === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' })
   }
 
   function DashboardPage() {
@@ -2172,6 +2269,17 @@ function App() {
             : status === 'completed'
               ? t.orderComplete
             : t.requestPending
+    const deliveryStageLabel = (stage) => stage === 'accepted'
+      ? t.deliveryAccepted
+      : stage === 'on_the_way'
+        ? t.deliveryOnWay
+        : stage === 'halfway'
+          ? t.deliveryHalfway
+          : stage === 'arrived'
+            ? t.deliveryArrived
+            : stage === 'completed'
+              ? t.orderComplete
+              : t.deliveryNotStarted
 
     return (
       <main className="page-main inner-page dashboard-page">
@@ -2193,7 +2301,12 @@ function App() {
             : <button className="button-primary" type="button" onClick={() => openAuth('login')}>{t.signIn} <Icon name="arrow" size={17} /></button>}
         </div>
         {dashboardNotice && <p className="auth-feedback dashboard-notice" role="status">{dashboardNotice}</p>}
-        {dashboardError && <p className="auth-feedback auth-failure" role="alert">{dashboardError}</p>}
+        {dashboardError && (
+          <p className="auth-feedback auth-failure" role="alert">
+            {dashboardError}{' '}
+            <button type="button" onClick={() => { setDashboardLoading(true); setDashboardRefresh((current) => current + 1) }}>{t.retry}</button>
+          </p>
+        )}
         {dashboardLoading && <div className="catalog-loading">{t.dashboardLoading}</div>}
         {authUser && !dashboardLoading && (
           <>
@@ -2306,7 +2419,7 @@ function App() {
                           </div>
                           <div className="admin-account-controls">
                             <span className={`dashboard-status${profile.is_banned ? ' is-banned' : ''}`}>
-                              {profile.role === 'admin' ? t.adminRole : profile.role === 'seller' ? t.sellerRole : profile.role === 'driver' ? t.driverRole : t.buyerRole}
+                              {profile.role === 'admin' ? t.adminRole : profile.role === 'seller' ? t.sellerRole : t.buyerRole}
                               {' · '}{profile.is_banned ? t.accountBannedStatus : t.accountActiveStatus}
                             </span>
                             {profile.role !== 'admin' && (
@@ -2344,7 +2457,9 @@ function App() {
                 <button className="button-secondary dashboard-add-listing" type="button" onClick={() => { setListingSuccess(false); setListingError(''); navigate('listing') }}>{t.startListing}</button>
                 <span>{dashboardData.listings.length}</span>
               </div>
-              {dashboardData.listings.length === 0
+              {dashboardError && dashboardData.listings.length === 0
+                ? null
+                : dashboardData.listings.length === 0
                 ? <p className="dashboard-section-empty">{t.noListings}</p>
                 : <div className="dashboard-listing-grid">
                   {dashboardData.listings.map((listing) => {
@@ -2382,10 +2497,6 @@ function App() {
                     const items = dashboardData.sellerItems.filter((item) => item.order_id === order.id)
                     const accepted = acceptedSellerStatuses.includes(order.order_status)
                     const deliveryAddress = [order.shipping_address, order.shipping_city, order.shipping_district, order.shipping_postal_code].filter(Boolean).join(', ')
-                    const canStartDelivery = ['confirmed', 'processing'].includes(order.order_status)
-                      && order.assigned_driver_id !== authUser.id
-                    const isSellerDelivery = order.assigned_driver_id === authUser.id
-                    const canShareSellerLocation = isSellerDelivery && ['confirmed', 'processing', 'shipped'].includes(order.order_status)
                     return (
                       <article className={`dashboard-order-card${accepted ? ' is-accepted' : ''}`} key={order.id}>
                         <div className="dashboard-order-heading">
@@ -2412,33 +2523,48 @@ function App() {
                               {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <div><span>{t.locationAccuracy}</span><strong>±{Math.round(order.shipping_location_accuracy)} m</strong></div>}
                             </div>
                             <span className="dashboard-payment-note">{t.cashOnDelivery}</span>
-                            {isSellerDelivery && <span>{t.sellerDelivery}</span>}
-                            {order.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(order.estimated_delivery_at)}</span>}
-                            {order.delivery_status === 'in_transit' && <span>{t.trackingActive}</span>}
+                            <span>{t.sellerDelivery}</span>
+                            <strong>{deliveryStageLabel(order.delivery_stage)}</strong>
+                            {order.estimated_delivery_at && <span>{t.deliveryEtaLabel}: {formatDeliveryDate(order.estimated_delivery_at)}</span>}
                             {hasCoordinates(order.shipping_latitude, order.shipping_longitude) && (
                               <a href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
                             )}
                           </div>
                         )}
-                        {canStartDelivery && (
-                          <div className="seller-delivery-assignment">
-                            <strong>{t.sellerDelivery}</strong>
-                            <div className="seller-delivery-fields">
-                              <label className="form-field"><span>{t.estimatedDelivery}</span><input type="date" min={new Date().toISOString().slice(0, 10)} value={deliveryDates[order.id] ?? String(order.estimated_delivery_at || '').slice(0, 10)} onChange={(event) => setDeliveryDates((current) => ({ ...current, [order.id]: event.target.value }))} /></label>
-                              <button className="button-primary" type="button" disabled={dashboardAction === order.id || Boolean(trackingOrderId)} onClick={() => startSellerDeliveryOrder(order.id)}>{dashboardAction === order.id ? '…' : t.startSellerDelivery}</button>
-                            </div>
+                        {order.delivery_stage === 'accepted' && (
+                          <div className="dashboard-order-actions seller-delivery-fields">
+                            <label className="form-field">
+                              <span>{t.deliveryEtaLabel}</span>
+                              <input
+                                type="datetime-local"
+                                required
+                                min={toLocalDateTimeInput(new Date(Date.now() + 60_000).toISOString())}
+                                value={deliveryEstimates[order.id] ?? toLocalDateTimeInput(order.estimated_delivery_at)}
+                                onChange={(event) => setDeliveryEstimates((current) => ({ ...current, [order.id]: event.target.value }))}
+                              />
+                            </label>
+                            <button
+                              className="button-primary"
+                              type="button"
+                              disabled={dashboardAction === order.id}
+                              onClick={() => beginSellerDelivery(order.id, deliveryEstimates[order.id] ?? toLocalDateTimeInput(order.estimated_delivery_at))}
+                            >
+                              {dashboardAction === order.id ? '…' : t.startDelivery}
+                            </button>
                           </div>
                         )}
-                        {canShareSellerLocation && (
+                        {order.delivery_stage === 'on_the_way' && (
                           <div className="dashboard-order-actions">
-                            <button className="button-secondary" type="button" disabled={dashboardAction === order.id || Boolean(trackingOrderId && trackingOrderId !== order.id)} onClick={() => resumeSellerTracking(order.id)}>
-                              {trackingOrderId === order.id ? t.trackingActive : t.startTracking}
+                            <button className="button-primary" type="button" disabled={dashboardAction === order.id} onClick={() => markSellerDeliveryAsHalfway(order.id)}>
+                              {dashboardAction === order.id ? '…' : t.markHalfway}
                             </button>
-                            {order.delivery_status === 'in_transit' && (
-                              <button className="button-primary" type="button" disabled={dashboardAction === order.id} onClick={() => finishSellerDelivery(order.id)}>
-                                {dashboardAction === order.id ? '…' : t.markDelivered}
-                              </button>
-                            )}
+                          </div>
+                        )}
+                        {order.delivery_stage === 'halfway' && (
+                          <div className="dashboard-order-actions">
+                            <button className="button-primary" type="button" disabled={dashboardAction === order.id} onClick={() => finishSellerDelivery(order.id)}>
+                              {dashboardAction === order.id ? '…' : t.markArrived}
+                            </button>
                           </div>
                         )}
                         {order.order_status === 'pending' && (
@@ -2462,6 +2588,8 @@ function App() {
                     const items = dashboardData.buyerItems.filter((item) => item.order_id === order.id)
                     const existingReview = dashboardData.buyerReviews.find((review) => review.order_id === order.id)
                     const selectedRating = ratingDrafts[order.id] ?? existingReview?.rating ?? 0
+                    const existingPlatformReview = dashboardData.platformReviews.find((review) => review.order_id === order.id)
+                    const selectedPlatformRating = platformRatingDrafts[order.id] ?? existingPlatformReview?.rating ?? 0
                     const tracking = dashboardData.tracking.find((row) => row.order_id === order.id)
                     const hasSellerLocation = hasCoordinates(tracking?.latitude, tracking?.longitude)
                     const trackingVisible = Boolean(trackingExpandedOrderIds[order.id])
@@ -2469,7 +2597,7 @@ function App() {
                     const routeChart = routeState?.route && hasSellerLocation
                       ? getRouteChart(routeState.route.geometry.coordinates, tracking.latitude, tracking.longitude)
                       : null
-                    const daysUntilDelivery = getDaysUntilDelivery(tracking?.estimated_delivery_at)
+                    const daysUntilDelivery = getDaysUntilDelivery(order.estimated_delivery_at)
                     const remainingRouteDistance = routeChart
                       ? (routeState.route.distance * (1 - routeChart.progress)) / 1000
                       : null
@@ -2496,6 +2624,13 @@ function App() {
                         <div className="dashboard-order-items">
                           {items.map((item, index) => <div className="dashboard-order-item" key={`${order.id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>{money(Number(item.unit_price) * item.quantity)}</strong></div>)}
                         </div>
+                        {order.delivery_stage && order.delivery_stage !== 'not_started' && (
+                          <div className="dashboard-delivery">
+                            <strong>{t.deliveryProgressLabel}</strong>
+                            <span>{deliveryStageLabel(order.delivery_stage)}</span>
+                            {order.estimated_delivery_at && <span>{t.deliveryEtaLabel}: {formatDeliveryDate(order.estimated_delivery_at)}</span>}
+                          </div>
+                        )}
                         {order.order_status === 'completed' && (
                           <section className="order-review" aria-label={t.ratePurchase}>
                             <strong>{t.ratePurchase}</strong>
@@ -2527,6 +2662,37 @@ function App() {
                             {existingReview && <span className="order-review-saved">{t.ratingSaved}</span>}
                           </section>
                         )}
+                        {order.order_status === 'completed' && (
+                          <section className="order-review" aria-label={t.ratePlatform}>
+                            <strong>{t.platformRatingTitle}</strong>
+                            <div className="order-review-stars" role="group" aria-label={t.ratePlatform}>
+                              {[1, 2, 3, 4, 5].map((rating) => (
+                                <button
+                                  className={rating <= selectedPlatformRating ? 'is-selected' : ''}
+                                  type="button"
+                                  key={rating}
+                                  aria-label={`${rating} ${t.stars}`}
+                                  aria-pressed={rating === selectedPlatformRating}
+                                  disabled={Boolean(existingPlatformReview) || dashboardAction === order.id}
+                                  onClick={() => setPlatformRatingDrafts((current) => ({ ...current, [order.id]: rating }))}
+                                >
+                                  <span aria-hidden="true">★</span>
+                                </button>
+                              ))}
+                            </div>
+                            {selectedPlatformRating > 0 && !existingPlatformReview && (
+                              <button
+                                className="button-secondary"
+                                type="button"
+                                disabled={dashboardAction === order.id}
+                                onClick={() => submitPlatformOrderRating(order.id, selectedPlatformRating)}
+                              >
+                                {dashboardAction === order.id ? '…' : t.ratePlatform}
+                              </button>
+                            )}
+                            {existingPlatformReview && <span className="order-review-saved">{t.platformRatingSaved}</span>}
+                          </section>
+                        )}
                         <div className="dashboard-delivery">
                           <strong>{t.cashOnDelivery}</strong>
                           {canTrackOrder && (
@@ -2548,15 +2714,14 @@ function App() {
                               <span>{order.shipping_name} · {order.shipping_phone}</span>
                               <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
                               {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <span>{t.locationAccuracy}: ±{Math.round(order.shipping_location_accuracy)} m</span>}
-                              {tracking?.estimated_delivery_at && (
+                              {order.estimated_delivery_at && (
                                 <span>
-                                  {t.deliveryBy}: {formatDeliveryDate(tracking.estimated_delivery_at)}
+                                  {t.deliveryBy}: {formatDeliveryDate(order.estimated_delivery_at)}
                                   {daysUntilDelivery !== null && ` · ${daysUntilDelivery === 0 ? t.arrivesToday : `${t.deliveryIn} ${daysUntilDelivery} ${daysUntilDelivery === 1 ? t.day : t.days}`}`}
                                 </span>
                               )}
-                              {order.order_status !== 'pending' && !tracking?.estimated_delivery_at && <span>{t.deliveryEstimatePending}</span>}
+                              {order.delivery_stage === 'accepted' && !order.estimated_delivery_at && <span>{t.deliveryEstimatePending}</span>}
                               {order.order_status === 'pending' && <span>{t.requestPending}</span>}
-                              {order.order_status !== 'pending' && order.order_status !== 'shipped' && !hasSellerLocation && <span>{t.waitingForSeller}</span>}
                               {order.order_status === 'shipped' && hasSellerLocation && (
                                 <>
                                   {routeState?.loading && <span>{t.deliveryRoute}…</span>}
@@ -2590,7 +2755,6 @@ function App() {
                                   )}
                                 </>
                               )}
-                              {order.order_status === 'shipped' && !hasSellerLocation && <span>{t.waitingForSeller}</span>}
                             </>
                           )}
                           {order.order_status === 'delivered' && (
@@ -2638,8 +2802,6 @@ function App() {
           <div className="listing-auth-required"><p>{t.accountRequired}</p><button className="button-primary" type="button" onClick={() => { setRedirectAfterAuth('listing'); openAuth('login') }}>{t.signIn} <Icon name="arrow" size={17} /></button></div>
         ) : profileLoading ? (
           <div className="catalog-loading">{t.dashboardLoading}</div>
-        ) : !['seller', 'admin'].includes(profileData?.role) ? (
-          <div className="listing-auth-required"><p>{t.sellerAccountRequired}</p><button className="button-secondary" type="button" onClick={() => navigate('profile')}>{t.profile}</button></div>
         ) : (
           <form className="listing-page-form" onSubmit={submitListing}>
             {!supabaseConfigured && <div className="auth-setup-banner" role="status">{t.authSetup}</div>}

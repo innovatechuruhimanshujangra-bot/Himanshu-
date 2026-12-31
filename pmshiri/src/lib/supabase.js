@@ -15,6 +15,7 @@ async function databaseRequest(path, { method = 'GET', body, token, prefer, rang
   }
   const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     method,
+    ...(method === 'GET' ? { cache: 'no-store' } : {}),
     headers: {
       apikey: supabaseAnonKey,
       Authorization: `Bearer ${token || supabaseAnonKey}`,
@@ -122,7 +123,7 @@ export async function deleteSellerProduct(productId, token) {
 
 export async function fetchSellerOrders(token) {
   const params = new URLSearchParams({
-    select: 'id,total_amount,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy,assigned_driver_id,driver_name,delivery_status,estimated_delivery_at,driver_latitude,driver_longitude,tracking_updated_at',
+    select: 'id,total_amount,order_status,delivery_stage,estimated_delivery_at,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy',
     order: 'created_at.desc',
   })
   return databaseRequest(`seller_order_requests?${params}`, { token })
@@ -137,7 +138,7 @@ export async function fetchSellerOrderItems(token) {
 
 export async function fetchBuyerOrders(buyerId, token) {
   const params = new URLSearchParams({
-    select: 'id,total_amount,order_status,payment_status,payment_method,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy,created_at',
+    select: 'id,total_amount,order_status,delivery_stage,estimated_delivery_at,payment_status,payment_method,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy,created_at',
     buyer_id: `eq.${buyerId}`,
     order: 'created_at.desc',
   })
@@ -204,8 +205,31 @@ export async function fetchBuyerOrderReviews(token, orderIds) {
   return databaseRequest(`order_reviews?${params}`, { token })
 }
 
+export async function fetchBuyerPlatformReviews(token, orderIds) {
+  if (orderIds.length === 0) return []
+  const params = new URLSearchParams({
+    select: 'order_id,rating',
+    order_id: `in.(${orderIds.join(',')})`,
+  })
+  return databaseRequest(`platform_reviews?${params}`, { token })
+}
+
+export async function fetchPlatformRatingSummary() {
+  const [summary] = await databaseRequest('platform_rating_summary?select=average_rating,rating_count')
+  if (!summary) throw new Error('The platform rating summary could not be loaded.')
+  return summary
+}
+
 export async function submitBuyerOrderReview(orderId, rating, token) {
   return databaseRequest('rpc/submit_order_review', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId, p_rating: rating },
+  })
+}
+
+export async function submitPlatformReview(orderId, rating, token) {
+  return databaseRequest('rpc/submit_platform_review', {
     method: 'POST',
     token,
     body: { p_order_id: orderId, p_rating: rating },
@@ -231,31 +255,24 @@ export async function createOrderRequests({ items, shipping }, token) {
   })
 }
 
+export async function completeSellerDelivery(orderId, token) {
+  return databaseRequest('rpc/complete_seller_delivery', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId },
+  })
+}
+
 export async function startSellerDelivery(orderId, estimatedDeliveryAt, token) {
   return databaseRequest('rpc/start_seller_delivery', {
     method: 'POST',
     token,
-    body: {
-      p_order_id: orderId,
-      p_estimated_delivery_at: estimatedDeliveryAt || null,
-    },
+    body: { p_order_id: orderId, p_estimated_delivery_at: estimatedDeliveryAt },
   })
 }
 
-export async function updateSellerLocation(orderId, latitude, longitude, token) {
-  return databaseRequest('rpc/update_seller_location', {
-    method: 'POST',
-    token,
-    body: {
-      p_order_id: orderId,
-      p_latitude: latitude,
-      p_longitude: longitude,
-    },
-  })
-}
-
-export async function completeSellerDelivery(orderId, token) {
-  return databaseRequest('rpc/complete_seller_delivery', {
+export async function markSellerDeliveryHalfway(orderId, token) {
+  return databaseRequest('rpc/mark_seller_delivery_halfway', {
     method: 'POST',
     token,
     body: { p_order_id: orderId },
@@ -297,12 +314,13 @@ export async function uploadListingAssets({ productId, preview, digitalFile, ite
   }
   if (Object.keys(uploaded).length > 0) {
     uploaded.status = 'approved'
-    await databaseRequest(`products?id=eq.${encodeURIComponent(productId)}`, {
+    const updated = await databaseRequest(`products?id=eq.${encodeURIComponent(productId)}&select=id`, {
       method: 'PATCH',
       token,
-      prefer: 'return=minimal',
+      prefer: 'return=representation',
       body: uploaded,
     })
+    if (updated.length !== 1) throw new Error('Your listing was saved, but its files could not be attached. It will remain in your listings as pending.')
   }
   return uploaded
 }

@@ -27,25 +27,6 @@ $$;
 revoke all on function public.is_marketplace_active() from public;
 grant execute on function public.is_marketplace_active() to authenticated;
 
-create or replace function public.is_marketplace_seller()
-returns boolean
-language sql
-stable
-security definer
-set search_path = public, pg_temp
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = (select auth.uid())
-      and role in ('seller', 'admin')
-      and not is_banned
-  );
-$$;
-
-revoke all on function public.is_marketplace_seller() from public;
-grant execute on function public.is_marketplace_seller() to authenticated;
-
 create or replace function public.guard_active_marketplace_account()
 returns trigger
 language plpgsql
@@ -57,14 +38,13 @@ begin
     and not (select public.is_marketplace_active()) then
     raise exception 'This account is currently banned from the marketplace.';
   end if;
-  if tg_table_name = 'orders'
-    and tg_op = 'INSERT'
-    and new.seller_id is not null
-    and exists (
+  if tg_table_name = 'orders' and tg_op = 'INSERT' then
+    if new.seller_id is not null and exists (
       select 1 from public.profiles
       where id = new.seller_id and is_banned
     ) then
-    raise exception 'This seller is currently unavailable.';
+      raise exception 'This seller is currently unavailable.';
+    end if;
   end if;
 
   if tg_op = 'DELETE' then
@@ -87,25 +67,27 @@ create trigger products_active_account_write
   for each row execute function public.guard_active_marketplace_account();
 
 drop policy if exists "Sellers create pending listings" on public.products;
-create policy "Sellers create pending listings"
+drop policy if exists "Active accounts create pending listings" on public.products;
+create policy "Active accounts create pending listings"
   on public.products for insert to authenticated
   with check (
     seller_id = (select auth.uid())
     and status = 'pending'
-    and (select public.is_marketplace_seller())
+    and (select public.is_marketplace_active())
   );
 
 drop policy if exists "Sellers update pending listings" on public.products;
-create policy "Sellers update pending listings"
+drop policy if exists "Active accounts update pending listings" on public.products;
+create policy "Active accounts update pending listings"
   on public.products for update to authenticated
   using (
     seller_id = (select auth.uid())
-    and (select public.is_marketplace_seller())
+    and (select public.is_marketplace_active())
     and status = 'pending'
   )
   with check (
     seller_id = (select auth.uid())
-    and (select public.is_marketplace_seller())
+    and (select public.is_marketplace_active())
     and status in ('pending', 'approved')
     and (
       status = 'pending'
@@ -117,11 +99,12 @@ create policy "Sellers update pending listings"
   );
 
 drop policy if exists "Sellers delete their own products" on public.products;
-create policy "Sellers delete their own products"
+drop policy if exists "Active accounts delete their own products" on public.products;
+create policy "Active accounts delete their own products"
   on public.products for delete to authenticated
   using (
     seller_id = (select auth.uid())
-    and (select public.is_marketplace_seller())
+    and (select public.is_marketplace_active())
   );
 
 drop trigger if exists orders_active_account_write on public.orders;
@@ -154,12 +137,12 @@ as
     );
 
 drop policy if exists "Sellers upload previews for their own listings" on storage.objects;
-create policy "Sellers upload previews for their own listings"
+drop policy if exists "Active accounts upload previews for their own listings" on storage.objects;
+create policy "Active accounts upload previews for their own listings"
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'product-previews'
     and (select public.is_marketplace_active())
-    and (select public.is_marketplace_seller())
     and exists (
       select 1 from public.products
       where products.id::text = (storage.foldername(storage.objects.name))[1]
@@ -169,12 +152,12 @@ create policy "Sellers upload previews for their own listings"
   );
 
 drop policy if exists "Sellers upload files for their own listings" on storage.objects;
-create policy "Sellers upload files for their own listings"
+drop policy if exists "Active accounts upload files for their own listings" on storage.objects;
+create policy "Active accounts upload files for their own listings"
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'product-files'
     and (select public.is_marketplace_active())
-    and (select public.is_marketplace_seller())
     and exists (
       select 1 from public.products
       where products.id::text = (storage.foldername(storage.objects.name))[1]
@@ -182,6 +165,8 @@ create policy "Sellers upload files for their own listings"
         and products.status = 'pending'
     )
   );
+
+drop function if exists public.is_marketplace_seller();
 
 drop policy if exists "Buyers download files for paid purchases" on storage.objects;
 create policy "Buyers download files for paid purchases"
@@ -351,5 +336,72 @@ $$;
 
 revoke all on function public.submit_order_review(uuid, smallint) from public;
 grant execute on function public.submit_order_review(uuid, smallint) to authenticated;
+
+create table if not exists public.platform_reviews (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null unique references public.orders (id) on delete cascade,
+  buyer_id uuid not null references public.profiles (id) on delete cascade,
+  rating smallint not null check (rating between 1 and 5),
+  created_at timestamptz not null default now()
+);
+
+alter table public.platform_reviews enable row level security;
+revoke all on public.platform_reviews from anon, authenticated;
+grant select on public.platform_reviews to authenticated;
+
+drop policy if exists "Buyers and admins read platform reviews" on public.platform_reviews;
+create policy "Buyers and admins read platform reviews"
+  on public.platform_reviews for select to authenticated
+  using (buyer_id = (select auth.uid()) or (select public.is_admin()));
+
+create or replace view public.platform_rating_summary
+with (security_barrier = true)
+as
+  select round(avg(rating)::numeric, 1) as average_rating,
+         count(*)::integer as rating_count
+  from public.platform_reviews;
+
+grant select on public.platform_rating_summary to anon, authenticated;
+
+create or replace function public.submit_platform_review(
+  p_order_id uuid,
+  p_rating smallint
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Sign in is required to rate the platform.';
+  end if;
+  if not (select public.is_marketplace_active()) then
+    raise exception 'This account is currently banned from the marketplace.';
+  end if;
+  if p_rating is null or p_rating not between 1 and 5 then
+    raise exception 'Choose a rating from 1 to 5 stars.';
+  end if;
+  if not exists (
+    select 1
+    from public.orders
+    where id = p_order_id
+      and buyer_id = (select auth.uid())
+      and order_status = 'completed'
+  ) then
+    raise exception 'Only completed purchases can rate the platform.';
+  end if;
+
+  insert into public.platform_reviews (order_id, buyer_id, rating)
+  values (p_order_id, (select auth.uid()), p_rating)
+  on conflict (order_id) do nothing;
+  if not found then
+    raise exception 'You have already rated the platform for this order.';
+  end if;
+end;
+$$;
+
+revoke all on function public.submit_platform_review(uuid, smallint) from public;
+grant execute on function public.submit_platform_review(uuid, smallint) to authenticated;
 
 notify pgrst, 'reload schema';

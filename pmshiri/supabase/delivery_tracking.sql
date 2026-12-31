@@ -1,8 +1,12 @@
 alter table public.profiles
   drop constraint if exists profiles_role_check;
 
+update public.profiles
+set role = 'seller'
+where role = 'driver';
+
 alter table public.profiles
-  add constraint profiles_role_check check (role in ('buyer', 'seller', 'admin', 'driver'));
+  add constraint profiles_role_check check (role in ('buyer', 'seller', 'admin'));
 
 insert into public.profiles (id, full_name, mobile_number)
 select
@@ -18,8 +22,39 @@ alter table public.orders
   add column if not exists payment_method text not null default 'cod',
   add column if not exists shipping_latitude double precision,
   add column if not exists shipping_longitude double precision,
-  add column if not exists shipping_location_accuracy double precision,
-  add column if not exists assigned_driver_id uuid references public.profiles (id) on delete set null;
+  add column if not exists shipping_location_accuracy double precision;
+
+alter table public.orders
+  drop column if exists assigned_driver_id;
+
+alter table public.orders
+  add column if not exists delivery_stage text not null default 'not_started',
+  add column if not exists estimated_delivery_at timestamptz;
+
+update public.orders
+set delivery_stage = case order_status
+  when 'confirmed' then 'accepted'
+  when 'processing' then 'accepted'
+  when 'shipped' then 'on_the_way'
+  when 'delivered' then 'arrived'
+  when 'completed' then 'completed'
+  else 'not_started'
+end
+where delivery_stage = 'not_started';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'orders_delivery_stage_check'
+      and conrelid = 'public.orders'::regclass
+  ) then
+    alter table public.orders
+      add constraint orders_delivery_stage_check
+      check (delivery_stage in ('not_started', 'accepted', 'on_the_way', 'halfway', 'arrived', 'completed'));
+  end if;
+end;
+$$;
 
 alter table public.orders
   drop constraint if exists orders_order_status_check;
@@ -124,11 +159,12 @@ alter table public.delivery_tracking enable row level security;
 drop policy if exists "Buyers read their own orders" on public.orders;
 drop policy if exists "Buyers and assigned drivers read orders" on public.orders;
 drop policy if exists "Buyers and assigned sellers read orders" on public.orders;
-create policy "Buyers and assigned sellers read orders"
+drop policy if exists "Buyers and sellers read orders" on public.orders;
+create policy "Buyers and sellers read orders"
   on public.orders for select to authenticated
   using (
     buyer_id = (select auth.uid())
-    or assigned_driver_id = (select auth.uid())
+    or seller_id = (select auth.uid())
     or (select public.is_admin())
   );
 
@@ -142,7 +178,7 @@ create policy "Order buyers and sellers read delivery tracking"
       where orders.id = delivery_tracking.order_id
         and (
           orders.buyer_id = (select auth.uid())
-          or orders.assigned_driver_id = (select auth.uid())
+          or orders.seller_id = (select auth.uid())
           or (select public.is_admin())
         )
     )
@@ -220,73 +256,74 @@ grant execute on function public.create_marketplace_order_requests_with_location
 drop function if exists public.assign_delivery_driver(uuid, text, date);
 drop function if exists public.update_driver_location(uuid, double precision, double precision);
 drop function if exists public.complete_driver_delivery(uuid);
+drop function if exists public.start_seller_delivery(uuid, date);
+drop function if exists public.update_seller_location(uuid, double precision, double precision);
+
+create or replace function public.respond_to_seller_order(p_order_id uuid, p_accept boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Sign in is required to respond to an order.';
+  end if;
+  if p_accept is null then
+    raise exception 'Choose whether to accept or decline this order.';
+  end if;
+
+  update public.orders
+  set order_status = case when p_accept then 'confirmed' else 'cancelled' end,
+      delivery_stage = case when p_accept then 'accepted' else 'not_started' end
+  where id = p_order_id
+    and seller_id = (select auth.uid())
+    and order_status = 'pending';
+
+  if not found then
+    raise exception 'This order request is unavailable or has already been processed.';
+  end if;
+end;
+$$;
+
+revoke all on function public.respond_to_seller_order(uuid, boolean) from public;
+grant execute on function public.respond_to_seller_order(uuid, boolean) to authenticated;
 
 create or replace function public.start_seller_delivery(
   p_order_id uuid,
-  p_estimated_delivery_at date
+  p_estimated_delivery_at timestamptz
 )
 returns void
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
-declare
-  current_status text;
 begin
   if (select auth.uid()) is null then
     raise exception 'Sign in is required to start a delivery.';
   end if;
-  if p_estimated_delivery_at is not null and p_estimated_delivery_at < current_date then
-    raise exception 'The estimated delivery date cannot be in the past.';
-  end if;
-
-  select order_status into current_status
-  from public.orders
-  where id = p_order_id
-    and seller_id = (select auth.uid());
-  if current_status is null then
-    raise exception 'This order is not available to your account.';
-  end if;
-  if current_status not in ('confirmed', 'processing') then
-    raise exception 'Accept the order before starting delivery.';
+  if p_estimated_delivery_at is null or p_estimated_delivery_at <= now() then
+    raise exception 'Choose an estimated delivery time in the future.';
   end if;
 
   update public.orders
-  set assigned_driver_id = (select auth.uid())
+  set order_status = 'shipped',
+      delivery_stage = 'on_the_way',
+      estimated_delivery_at = p_estimated_delivery_at
   where id = p_order_id
     and seller_id = (select auth.uid())
-    and order_status in ('confirmed', 'processing');
+    and order_status = 'confirmed'
+    and delivery_stage = 'accepted';
   if not found then
-    raise exception 'This seller order is no longer ready for delivery.';
+    raise exception 'Accept the order before starting delivery.';
   end if;
-
-  insert into public.delivery_tracking (
-    order_id, driver_id, status, estimated_delivery_at, updated_at
-  )
-  values (
-    p_order_id, (select auth.uid()), 'assigned', p_estimated_delivery_at, now()
-  )
-  on conflict (order_id) do update
-    set driver_id = excluded.driver_id,
-        latitude = null,
-        longitude = null,
-        started_latitude = null,
-        started_longitude = null,
-        started_at = null,
-        status = 'assigned',
-        estimated_delivery_at = excluded.estimated_delivery_at,
-        updated_at = now();
 end;
 $$;
 
-revoke all on function public.start_seller_delivery(uuid, date) from public;
-grant execute on function public.start_seller_delivery(uuid, date) to authenticated;
+revoke all on function public.start_seller_delivery(uuid, timestamptz) from public;
+grant execute on function public.start_seller_delivery(uuid, timestamptz) to authenticated;
 
-create or replace function public.update_seller_location(
-  p_order_id uuid,
-  p_latitude double precision,
-  p_longitude double precision
-)
+create or replace function public.mark_seller_delivery_halfway(p_order_id uuid)
 returns void
 language plpgsql
 security definer
@@ -294,48 +331,23 @@ set search_path = public, pg_temp
 as $$
 begin
   if (select auth.uid()) is null then
-    raise exception 'Sign in is required to share a delivery location.';
-  end if;
-  if p_latitude is null or p_longitude is null
-    or p_latitude not between -90 and 90
-    or p_longitude not between -180 and 180 then
-    raise exception 'The delivery location is invalid.';
-  end if;
-
-  update public.delivery_tracking as tracking
-  set latitude = p_latitude,
-      longitude = p_longitude,
-      started_latitude = coalesce(tracking.started_latitude, p_latitude),
-      started_longitude = coalesce(tracking.started_longitude, p_longitude),
-      started_at = coalesce(tracking.started_at, now()),
-      status = 'in_transit',
-      updated_at = now()
-  from public.orders as orders
-  where tracking.order_id = p_order_id
-    and orders.id = tracking.order_id
-    and orders.seller_id = (select auth.uid())
-    and orders.assigned_driver_id = (select auth.uid())
-    and tracking.driver_id = (select auth.uid())
-    and orders.order_status in ('confirmed', 'processing', 'shipped')
-    and tracking.status <> 'delivered';
-  if not found then
-    raise exception 'This delivery is not assigned to your seller account or is already complete.';
+    raise exception 'Sign in is required to update delivery progress.';
   end if;
 
   update public.orders
-  set order_status = 'shipped'
+  set delivery_stage = 'halfway'
   where id = p_order_id
     and seller_id = (select auth.uid())
-    and assigned_driver_id = (select auth.uid())
-    and order_status in ('confirmed', 'processing', 'shipped');
+    and order_status = 'shipped'
+    and delivery_stage = 'on_the_way';
   if not found then
-    raise exception 'This order is not ready for seller delivery tracking.';
+    raise exception 'Start the delivery before marking it halfway.';
   end if;
 end;
 $$;
 
-revoke all on function public.update_seller_location(uuid, double precision, double precision) from public;
-grant execute on function public.update_seller_location(uuid, double precision, double precision) to authenticated;
+revoke all on function public.mark_seller_delivery_halfway(uuid) from public;
+grant execute on function public.mark_seller_delivery_halfway(uuid) to authenticated;
 
 create or replace function public.complete_seller_delivery(p_order_id uuid)
 returns void
@@ -348,27 +360,23 @@ begin
     raise exception 'Sign in is required to complete a delivery.';
   end if;
 
+  update public.orders
+  set order_status = 'delivered',
+      delivery_stage = 'arrived'
+  where id = p_order_id
+    and seller_id = (select auth.uid())
+    and order_status = 'shipped'
+    and delivery_stage in ('on_the_way', 'halfway');
+  if not found then
+    raise exception 'Start the delivery before marking it as arrived.';
+  end if;
+
   update public.delivery_tracking
   set latitude = null,
       longitude = null,
       status = 'delivered',
       updated_at = now()
-  where order_id = p_order_id
-    and driver_id = (select auth.uid())
-    and status = 'in_transit';
-  if not found then
-    raise exception 'Start location sharing before completing this delivery.';
-  end if;
-
-  update public.orders
-  set order_status = 'delivered'
-  where id = p_order_id
-    and seller_id = (select auth.uid())
-    and assigned_driver_id = (select auth.uid())
-    and order_status = 'shipped';
-  if not found then
-    raise exception 'This seller delivery is not in transit.';
-  end if;
+  where order_id = p_order_id;
 end;
 $$;
 
@@ -388,7 +396,8 @@ begin
 
   update public.orders
   set order_status = 'cancelled_by_buyer',
-      assigned_driver_id = null
+      delivery_stage = 'not_started',
+      estimated_delivery_at = null
   where id = p_order_id
     and buyer_id = (select auth.uid())
     and order_status in ('pending', 'confirmed', 'processing');
@@ -440,12 +449,14 @@ begin
   end if;
 
   update public.orders
-  set order_status = 'completed'
+  set order_status = 'completed',
+      delivery_stage = 'completed'
   where id = p_order_id
     and buyer_id = (select auth.uid())
-    and order_status = 'delivered';
+    and order_status = 'delivered'
+    and delivery_stage = 'arrived';
   if not found then
-    raise exception 'Only your delivered orders can be marked complete.';
+    raise exception 'Confirm that the order arrived before marking it complete.';
   end if;
 end;
 $$;
@@ -462,6 +473,8 @@ as
     orders.seller_id,
     orders.total_amount,
     orders.order_status,
+    orders.delivery_stage,
+    orders.estimated_delivery_at,
     orders.created_at,
     orders.shipping_name,
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_phone end as shipping_phone,
@@ -471,17 +484,8 @@ as
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_postal_code end as shipping_postal_code,
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_latitude end as shipping_latitude,
     case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_longitude end as shipping_longitude,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_location_accuracy end as shipping_location_accuracy,
-    orders.assigned_driver_id,
-    driver_profiles.full_name as driver_name,
-    delivery_tracking.status as delivery_status,
-    delivery_tracking.estimated_delivery_at,
-    delivery_tracking.latitude as driver_latitude,
-    delivery_tracking.longitude as driver_longitude,
-    delivery_tracking.updated_at as tracking_updated_at
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_location_accuracy end as shipping_location_accuracy
   from public.orders
-  left join public.delivery_tracking on delivery_tracking.order_id = orders.id
-  left join public.profiles as driver_profiles on driver_profiles.id = orders.assigned_driver_id
   where orders.seller_id = (select auth.uid());
 
 grant select on public.seller_order_requests to authenticated;

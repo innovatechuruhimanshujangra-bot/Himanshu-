@@ -336,7 +336,7 @@
   letter-spacing: 1.4px;
 }
 .caption-dot { width: 6px; height: 6px; background: #d3ef90; }
-.home-value-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 62px; padding: 13px 20px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.home-value-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 62px; padding: 13px 20px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
 .home-value-strip > div { display: flex; min-height: 41px; align-items: center; justify-content: center; gap: 10px; color: var(--ink); font-size: 10px; font-weight: 650; }
 .home-value-strip > div + div { border-left: 1px solid var(--line); }
 .home-value-icon { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; background: var(--green-pale); color: var(--green-800); }
