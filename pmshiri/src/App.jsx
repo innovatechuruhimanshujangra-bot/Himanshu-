@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   acceptSessionFromUrl,
   assignDeliveryDriver,
+  completeBuyerOrderRequest,
   completeDriverDelivery,
   createPendingProduct,
   createOrderRequests,
@@ -291,7 +292,9 @@ const copy = {
     cancelOrderConfirm: 'Cancel this order before it is dispatched?', orderCancelled: 'Your order was cancelled.',
     cancelledByBuyer: 'Cancelled by buyer', buyerCancelledNotice: 'The buyer cancelled this order.',
     orderAcceptedNotice: 'The seller accepted your order.', orderDeclinedNotice: 'The seller declined your order.',
-    orderShippedNotice: 'Your order is on the way.', deliveryRoute: 'Delivery route',
+    orderShippedNotice: 'Your order is on the way.', orderDeliveredNotice: 'Your order was delivered. Confirm when you have received it.',
+    orderComplete: 'Order complete', completeOrder: 'Confirm order received', orderCompleteSuccess: 'Your order is now complete.',
+    buyerCompletedNotice: 'The buyer confirmed this order as complete.', deliveryRoute: 'Delivery route',
     distanceRemaining: 'Approx. distance remaining', routeProgress: 'Route progress',
     estimatedArrival: 'Approx. drive time', deliveryBy: 'Seller estimate',
     deliveryIn: 'Expected in', arrivesToday: 'Expected today', routeStarted: 'Delivery started',
@@ -317,8 +320,8 @@ const copy = {
     acceptOrder: 'Accept order', rejectOrder: 'Decline', orderAccepted: 'Order accepted. Delivery details are now available.',
     orderRejected: 'Order request declined.', deliveryDetails: 'Delivery details',
     cashOnDelivery: 'Cash on delivery', orderShipped: 'Out for delivery', orderDelivered: 'Delivered',
-    assignDriver: 'Assign delivery driver', assignedDriver: 'Assigned driver', driverEmail: 'Driver account email', estimatedDelivery: 'Estimated delivery date',
-    driverAssigned: 'Driver assigned and delivery date saved.', driverEmailRequired: 'Enter the driver account email.',
+    assignDriver: 'Assign delivery driver', assignedDriver: 'Assigned driver', driverPhone: 'Driver mobile number', estimatedDelivery: 'Estimated delivery date',
+    driverAssigned: 'Driver assigned and delivery date saved.', driverPhoneRequired: 'Enter the mobile number registered to the driver account.',
     driverDashboard: 'Driver deliveries',     noDriverOrders: 'No deliveries have been assigned to you.',
     startTracking: 'Start live location', trackingActive: 'Sharing live location', markDelivered: 'Mark delivered',
     trackingStarted: 'Live location sharing started.', deliveryCompleted: 'Delivery marked complete.',
@@ -412,7 +415,9 @@ const copy = {
     cancelOrderConfirm: 'डिस्पैच होने से पहले यह ऑर्डर रद्द करें?', orderCancelled: 'आपका ऑर्डर रद्द कर दिया गया।',
     cancelledByBuyer: 'खरीदार ने रद्द किया', buyerCancelledNotice: 'खरीदार ने यह ऑर्डर रद्द कर दिया।',
     orderAcceptedNotice: 'विक्रेता ने आपका ऑर्डर स्वीकार किया।', orderDeclinedNotice: 'विक्रेता ने आपका ऑर्डर अस्वीकार किया।',
-    orderShippedNotice: 'आपका ऑर्डर रास्ते में है।', deliveryRoute: 'डिलीवरी का रास्ता',
+    orderShippedNotice: 'आपका ऑर्डर रास्ते में है।', orderDeliveredNotice: 'आपका ऑर्डर डिलीवर हो गया है। मिलने के बाद पुष्टि करें।',
+    orderComplete: 'ऑर्डर पूरा', completeOrder: 'ऑर्डर मिला—पूरा करें', orderCompleteSuccess: 'आपका ऑर्डर पूरा हो गया।',
+    buyerCompletedNotice: 'खरीदार ने ऑर्डर पूरा होने की पुष्टि की।', deliveryRoute: 'डिलीवरी का रास्ता',
     distanceRemaining: 'लगभग बाकी दूरी', routeProgress: 'रास्ते की प्रगति',
     estimatedArrival: 'अनुमानित यात्रा समय', deliveryBy: 'विक्रेता का अनुमान',
     deliveryIn: 'अनुमानित समय', arrivesToday: 'आज पहुँचने की उम्मीद', routeStarted: 'डिलीवरी शुरू हुई',
@@ -438,8 +443,8 @@ const copy = {
     acceptOrder: 'ऑर्डर स्वीकारें', rejectOrder: 'मना करें', orderAccepted: 'ऑर्डर स्वीकार हुआ। अब डिलीवरी की जानकारी दिखेगी।',
     orderRejected: 'ऑर्डर अनुरोध अस्वीकार किया।', deliveryDetails: 'डिलीवरी की जानकारी',
     cashOnDelivery: 'कैश ऑन डिलीवरी', orderShipped: 'डिलीवरी के लिए निकल गया', orderDelivered: 'डिलीवर हो गया',
-    assignDriver: 'डिलीवरी ड्राइवर दें', assignedDriver: 'दिया गया ड्राइवर', driverEmail: 'ड्राइवर अकाउंट का ईमेल', estimatedDelivery: 'डिलीवरी की अनुमानित तारीख',
-    driverAssigned: 'ड्राइवर और डिलीवरी की तारीख सेव हो गई।', driverEmailRequired: 'ड्राइवर अकाउंट का ईमेल भरें।',
+    assignDriver: 'डिलीवरी ड्राइवर दें', assignedDriver: 'दिया गया ड्राइवर', driverPhone: 'ड्राइवर का मोबाइल नंबर', estimatedDelivery: 'डिलीवरी की अनुमानित तारीख',
+    driverAssigned: 'ड्राइवर और डिलीवरी की तारीख सेव हो गई।', driverPhoneRequired: 'ड्राइवर अकाउंट में दर्ज मोबाइल नंबर भरें।',
     driverDashboard: 'ड्राइवर की डिलीवरी', noDriverOrders: 'आपको अभी कोई डिलीवरी नहीं दी गई है।',
     startTracking: 'लाइव लोकेशन शुरू करें', trackingActive: 'लाइव लोकेशन साझा हो रही है', markDelivered: 'डिलीवर हुआ चिह्नित करें',
     trackingStarted: 'लाइव लोकेशन साझा करना शुरू हुआ।', deliveryCompleted: 'डिलीवरी पूरी चिह्नित हुई।',
@@ -754,6 +759,10 @@ function App() {
               nextNotification = { type: 'buyer_cancelled', orderId: order.id }
               break
             }
+            if (order.order_status === 'completed' && previousStatus !== 'completed') {
+              nextNotification = { type: 'buyer_completed', orderId: order.id }
+              break
+            }
           }
           if (!nextNotification) {
             for (const order of buyerOrders) {
@@ -763,6 +772,7 @@ function App() {
               else if (order.order_status === 'cancelled') nextNotification = { type: 'order_declined', orderId: order.id }
               else if (order.order_status === 'cancelled_by_buyer') nextNotification = { type: 'buyer_cancelled_by_me', orderId: order.id }
               else if (order.order_status === 'shipped') nextNotification = { type: 'order_shipped', orderId: order.id }
+              else if (order.order_status === 'delivered') nextNotification = { type: 'order_delivered', orderId: order.id }
               if (nextNotification) break
             }
           }
@@ -1215,6 +1225,23 @@ function App() {
     }
   }
 
+  async function completeBuyerOrder(orderId) {
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await completeBuyerOrderRequest(orderId, token)
+      setDashboardNotice(t.orderCompleteSuccess)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
   async function respondToOrder(orderId, accept) {
     setDashboardAction(orderId)
     setDashboardError('')
@@ -1243,8 +1270,8 @@ function App() {
 
   async function assignDriver(orderId) {
     const assignment = driverAssignments[orderId] || {}
-    if (!assignment.email?.trim()) {
-      setDashboardError(t.driverEmailRequired)
+    if (!assignment.phone?.trim()) {
+      setDashboardError(t.driverPhoneRequired)
       return
     }
 
@@ -1254,7 +1281,7 @@ function App() {
     try {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
-      await assignDeliveryDriver(orderId, assignment.email.trim(), assignment.estimatedDate || null, token)
+      await assignDeliveryDriver(orderId, assignment.phone.trim(), assignment.estimatedDate || null, token)
       setDashboardNotice(t.driverAssigned)
       setDashboardRefresh((current) => current + 1)
     } catch (error) {
@@ -1397,6 +1424,8 @@ function App() {
       ? t.newOrderNotification
       : siteNotification?.type === 'buyer_cancelled'
         ? t.buyerCancelledNotice
+        : siteNotification?.type === 'buyer_completed'
+          ? t.buyerCompletedNotice
         : siteNotification?.type === 'buyer_cancelled_by_me'
           ? t.orderCancelled
           : siteNotification?.type === 'order_accepted'
@@ -1405,9 +1434,13 @@ function App() {
               ? t.orderDeclinedNotice
               : siteNotification?.type === 'order_shipped'
                 ? t.orderShippedNotice
+                : siteNotification?.type === 'order_delivered'
+                  ? t.orderDeliveredNotice
                 : ''
     const openAlertOrder = () => {
-      const sellerAlert = siteNotification?.type === 'new_seller_order' || siteNotification?.type === 'buyer_cancelled'
+      const sellerAlert = siteNotification?.type === 'new_seller_order'
+        || siteNotification?.type === 'buyer_cancelled'
+        || siteNotification?.type === 'buyer_completed'
       setSiteNotification(null)
       navigate('dashboard')
       navigateDashboardView(sellerAlert ? 'incoming-orders' : 'buyer-orders')
@@ -1777,7 +1810,7 @@ function App() {
                 return (
                   <article className="dashboard-order-card" key={order.id}>
                     <div className="dashboard-order-heading">
-                      <div><span className="dashboard-status">{order.order_status === 'delivered' ? t.orderDelivered : order.order_status === 'shipped' ? t.orderShipped : t.requestConfirmed}</span><h3>{order.shipping_name}</h3></div>
+                      <div><span className="dashboard-status">{order.order_status === 'completed' ? t.orderComplete : order.order_status === 'delivered' ? t.orderDelivered : order.order_status === 'shipped' ? t.orderShipped : t.requestConfirmed}</span><h3>{order.shipping_name}</h3></div>
                       <strong>{tracking?.estimated_delivery_at ? formatDeliveryDate(tracking.estimated_delivery_at) : ''}</strong>
                     </div>
                     <div className="dashboard-delivery">
@@ -1790,7 +1823,7 @@ function App() {
                     </div>
                     {tracking?.status === 'in_transit' && <p className="tracking-update">{t.trackingActive}</p>}
                     <p className="tracking-update">{t.driverTrackingInfo}</p>
-                    {order.order_status !== 'delivered' && order.order_status !== 'cancelled' && (
+                    {!['delivered', 'completed', 'cancelled', 'cancelled_by_buyer'].includes(order.order_status) && (
                       <div className="dashboard-order-actions">
                         <button className="button-primary" type="button" disabled={dashboardAction === order.id || Boolean(trackingOrderId)} onClick={() => startDriverTracking(order.id)}>
                           {trackingOrderId === order.id ? t.trackingActive : t.startTracking}
@@ -1823,6 +1856,8 @@ function App() {
           ? t.orderShipped
           : status === 'delivered'
             ? t.orderDelivered
+            : status === 'completed'
+              ? t.orderComplete
             : t.requestPending
 
     return (
@@ -1895,7 +1930,7 @@ function App() {
                 : <div className="dashboard-order-list">
                   {dashboardData.sellerOrders.map((order) => {
                     const items = dashboardData.sellerItems.filter((item) => item.order_id === order.id)
-                    const accepted = ['confirmed', 'processing', 'shipped', 'delivered'].includes(order.order_status)
+                    const accepted = ['confirmed', 'processing', 'shipped', 'delivered', 'completed'].includes(order.order_status)
                     const canAssignDriver = ['confirmed', 'processing'].includes(order.order_status)
                     return (
                       <article className="dashboard-order-card" key={order.id}>
@@ -1932,7 +1967,7 @@ function App() {
                           <div className="driver-assignment">
                             <strong>{t.assignDriver}</strong>
                             <div className="driver-assignment-fields">
-                              <label className="form-field"><span>{t.driverEmail}</span><input type="email" autoComplete="email" required value={driverAssignments[order.id]?.email || ''} onChange={(event) => setDriverAssignments((current) => ({ ...current, [order.id]: { ...current[order.id], email: event.target.value } }))} /></label>
+                              <label className="form-field"><span>{t.driverPhone}</span><input type="tel" inputMode="tel" autoComplete="tel" required value={driverAssignments[order.id]?.phone || ''} onChange={(event) => setDriverAssignments((current) => ({ ...current, [order.id]: { ...current[order.id], phone: event.target.value } }))} /></label>
                               <label className="form-field"><span>{t.estimatedDelivery}</span><input type="date" min={new Date().toISOString().slice(0, 10)} value={driverAssignments[order.id]?.estimatedDate ?? String(order.estimated_delivery_at || '').slice(0, 10)} onChange={(event) => setDriverAssignments((current) => ({ ...current, [order.id]: { ...current[order.id], estimatedDate: event.target.value } }))} /></label>
                               <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => assignDriver(order.id)}>{dashboardAction === order.id ? '…' : t.assignDriver}</button>
                             </div>
@@ -2055,6 +2090,13 @@ function App() {
                               )}
                               {order.order_status === 'shipped' && !hasDriverLocation && <span>{t.waitingForDriver}</span>}
                             </>
+                          )}
+                          {order.order_status === 'delivered' && (
+                            <div className="dashboard-order-actions">
+                              <button className="button-primary" type="button" disabled={dashboardAction === order.id} onClick={() => completeBuyerOrder(order.id)}>
+                                {dashboardAction === order.id ? '…' : t.completeOrder}
+                              </button>
+                            </div>
                           )}
                           {canCancelOrder && (
                             <div className="dashboard-order-actions">

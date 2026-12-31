@@ -92,6 +92,14 @@ export async function cancelBuyerOrderRequest(orderId, token) {
   })
 }
 
+export async function completeBuyerOrderRequest(orderId, token) {
+  return databaseRequest('rpc/complete_buyer_order_request', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId },
+  })
+}
+
 export async function fetchCurrentProfile(userId, token) {
   const params = new URLSearchParams({
     select: 'id,role',
@@ -145,13 +153,13 @@ export async function createOrderRequests({ items, shipping }, token) {
   })
 }
 
-export async function assignDeliveryDriver(orderId, driverEmail, estimatedDeliveryAt, token) {
+export async function assignDeliveryDriver(orderId, driverPhone, estimatedDeliveryAt, token) {
   return databaseRequest('rpc/assign_delivery_driver', {
     method: 'POST',
     token,
     body: {
       p_order_id: orderId,
-      p_driver_email: driverEmail,
+      p_driver_phone: driverPhone,
       p_estimated_delivery_at: estimatedDeliveryAt || null,
     },
   })

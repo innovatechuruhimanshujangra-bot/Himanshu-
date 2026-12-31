@@ -25,7 +25,7 @@ alter table public.orders
   drop constraint if exists orders_order_status_check;
 alter table public.orders
   add constraint orders_order_status_check check (
-    order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'cancelled_by_buyer', 'refund_pending', 'refunded')
+    order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'completed', 'cancelled', 'cancelled_by_buyer', 'refund_pending', 'refunded')
   );
 
 do $$
@@ -215,9 +215,11 @@ $$;
 revoke all on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision, double precision) from public;
 grant execute on function public.create_marketplace_order_requests_with_location(jsonb, text, text, text, text, text, text, double precision, double precision, double precision) to authenticated;
 
-create or replace function public.assign_delivery_driver(
+drop function if exists public.assign_delivery_driver(uuid, text, date);
+
+create function public.assign_delivery_driver(
   p_order_id uuid,
-  p_driver_email text,
+  p_driver_phone text,
   p_estimated_delivery_at date
 )
 returns void
@@ -228,21 +230,14 @@ as $$
 declare
   selected_driver_id uuid;
   current_status text;
+  input_phone_digits text;
+  matching_driver_count bigint;
 begin
   if (select auth.uid()) is null then
     raise exception 'Sign in is required to assign a driver.';
   end if;
   if p_estimated_delivery_at is not null and p_estimated_delivery_at < current_date then
     raise exception 'The estimated delivery date cannot be in the past.';
-  end if;
-
-  select profiles.id into selected_driver_id
-  from public.profiles
-  join auth.users on auth.users.id = profiles.id
-  where lower(auth.users.email) = lower(btrim(p_driver_email))
-    and profiles.role = 'driver';
-  if selected_driver_id is null then
-    raise exception 'No driver account was found. Create the account, then set public.profiles.role to driver before assigning it.';
   end if;
 
   select order_status into current_status
@@ -254,6 +249,29 @@ begin
   end if;
   if current_status not in ('confirmed', 'processing') then
     raise exception 'Accept the order before assigning a driver.';
+  end if;
+
+  input_phone_digits := regexp_replace(coalesce(p_driver_phone, ''), '[^0-9]', '', 'g');
+  if length(input_phone_digits) < 10 then
+    raise exception 'Enter a valid driver mobile number with at least 10 digits.';
+  end if;
+
+  select count(*), (array_agg(driver_profiles.id))[1]
+  into matching_driver_count, selected_driver_id
+  from (
+    select
+      id,
+      role,
+      regexp_replace(coalesce(mobile_number, ''), '[^0-9]', '', 'g') as phone_digits
+    from public.profiles
+  ) as driver_profiles
+  where driver_profiles.role = 'driver'
+    and length(driver_profiles.phone_digits) >= 10
+    and right(driver_profiles.phone_digits, 10) = right(input_phone_digits, 10);
+  if matching_driver_count = 0 then
+    raise exception 'No driver account was found for this mobile number. The driver account must have this number saved and role set to driver.';
+  elsif matching_driver_count > 1 then
+    raise exception 'More than one driver account uses this mobile number. Use a unique number for each driver.';
   end if;
 
   update public.orders
@@ -399,6 +417,31 @@ $$;
 revoke all on function public.cancel_buyer_order_request(uuid) from public;
 grant execute on function public.cancel_buyer_order_request(uuid) to authenticated;
 
+create or replace function public.complete_buyer_order_request(p_order_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Sign in is required to complete an order.';
+  end if;
+
+  update public.orders
+  set order_status = 'completed'
+  where id = p_order_id
+    and buyer_id = (select auth.uid())
+    and order_status = 'delivered';
+  if not found then
+    raise exception 'Only your delivered orders can be marked complete.';
+  end if;
+end;
+$$;
+
+revoke all on function public.complete_buyer_order_request(uuid) from public;
+grant execute on function public.complete_buyer_order_request(uuid) to authenticated;
+
 drop view if exists public.seller_order_requests;
 create view public.seller_order_requests
 with (security_barrier = true)
@@ -410,14 +453,14 @@ as
     orders.order_status,
     orders.created_at,
     orders.shipping_name,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_phone end as shipping_phone,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_address end as shipping_address,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_district end as shipping_district,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_city end as shipping_city,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_postal_code end as shipping_postal_code,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_latitude end as shipping_latitude,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_longitude end as shipping_longitude,
-    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered') then orders.shipping_location_accuracy end as shipping_location_accuracy,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_phone end as shipping_phone,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_address end as shipping_address,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_district end as shipping_district,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_city end as shipping_city,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_postal_code end as shipping_postal_code,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_latitude end as shipping_latitude,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_longitude end as shipping_longitude,
+    case when orders.order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then orders.shipping_location_accuracy end as shipping_location_accuracy,
     orders.assigned_driver_id,
     driver_profiles.full_name as driver_name,
     delivery_tracking.status as delivery_status,

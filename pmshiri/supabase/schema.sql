@@ -163,7 +163,7 @@ create table if not exists public.orders (
   payment_status text not null default 'pending'
     check (payment_status in ('pending', 'paid', 'failed', 'refund_pending', 'refunded')),
   order_status text not null default 'pending'
-    check (order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'cancelled_by_buyer', 'refund_pending', 'refunded')),
+    check (order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'completed', 'cancelled', 'cancelled_by_buyer', 'refund_pending', 'refunded')),
   shipping_name text,
   shipping_phone text,
   shipping_address text,
@@ -279,11 +279,11 @@ as
     order_status,
     created_at,
     shipping_name,
-    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered') then shipping_phone end as shipping_phone,
-    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered') then shipping_address end as shipping_address,
-    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered') then shipping_district end as shipping_district,
-    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered') then shipping_city end as shipping_city,
-    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered') then shipping_postal_code end as shipping_postal_code
+    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then shipping_phone end as shipping_phone,
+    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then shipping_address end as shipping_address,
+    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then shipping_district end as shipping_district,
+    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then shipping_city end as shipping_city,
+    case when order_status in ('confirmed', 'processing', 'shipped', 'delivered', 'completed') then shipping_postal_code end as shipping_postal_code
   from public.orders
   where seller_id = (select auth.uid());
 
