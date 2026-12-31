@@ -4,6 +4,16 @@ alter table public.profiles
 alter table public.profiles
   add constraint profiles_role_check check (role in ('buyer', 'seller', 'admin', 'driver'));
 
+insert into public.profiles (id, full_name, mobile_number)
+select
+  users.id,
+  coalesce(users.raw_user_meta_data ->> 'full_name', ''),
+  coalesce(users.raw_user_meta_data ->> 'mobile_number', '')
+from auth.users as users
+left join public.profiles as profiles on profiles.id = users.id
+where profiles.id is null
+on conflict (id) do nothing;
+
 alter table public.orders
   add column if not exists payment_method text not null default 'cod',
   add column if not exists shipping_latitude double precision,

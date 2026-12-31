@@ -31,6 +31,16 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.create_profile_for_new_user();
 
+insert into public.profiles (id, full_name, mobile_number)
+select
+  users.id,
+  coalesce(users.raw_user_meta_data ->> 'full_name', ''),
+  coalesce(users.raw_user_meta_data ->> 'mobile_number', '')
+from auth.users as users
+left join public.profiles as profiles on profiles.id = users.id
+where profiles.id is null
+on conflict (id) do nothing;
+
 create or replace function public.is_admin()
 returns boolean
 language sql
