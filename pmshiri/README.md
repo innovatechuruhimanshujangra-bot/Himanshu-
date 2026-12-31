@@ -6,7 +6,7 @@ Artrekha is a responsive student marketplace built with React and Vite. Supabase
 
 1. Create a Supabase project.
 2. In the SQL Editor, run `supabase/schema.sql`.
-3. In the SQL Editor, also run `supabase/delivery_tracking.sql`. For an existing installation, rerun the updated migration to enable order cancellation, phone-based driver assignment, delivery completion confirmation, and route tracking; it refreshes the Supabase API schema cache.
+3. In the SQL Editor, also run `supabase/delivery_tracking.sql`. For an existing installation, rerun the updated migration to add delivery tracking columns and enable order cancellation/deletion, phone-based driver assignment, delivery completion confirmation, and route tracking; it refreshes the Supabase API schema cache.
 4. In **Authentication → URL Configuration**, set the Site URL to your local app URL (usually `http://localhost:5173`) and add that URL to the redirect allow list. Add your production URL before deploying.
 5. In **Authentication → Providers → Email**, enable email/password sign-up and email confirmations. Configure SMTP for reliable production email delivery.
 6. In **Authentication → Email Templates**, use a confirmation link that returns the token hash to this app:
@@ -36,7 +36,7 @@ The seller assigns an order using the mobile number saved in the driver's profil
 
 The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. To create the first administrator, use the Supabase SQL Editor as the project owner and update that verified user's `profiles.role` to `admin`.
 
-The shopping cart is stored in this browser per signed-in account; one account's cart is not shown to another account. Opening the cart or checkout refreshes the approved catalog and removes listings that are no longer available. Buyers can cancel their own orders until dispatch; cancelled orders remain in order history. After a delivery is marked delivered, the buyer can confirm receipt to mark the order complete. Seller/buyer in-app order alerts poll while the site is open and are not browser push notifications.
+The shopping cart is stored in this browser per signed-in account; one account's cart is not shown to another account. Opening the cart or checkout refreshes the approved catalog and removes listings that are no longer available. Buyers can cancel orders until dispatch and delete pending, cancelled, or completed orders from their history. After a delivery is marked delivered, the buyer can confirm receipt to mark the order complete. Seller/buyer in-app order alerts poll while the site is open and are not browser push notifications.
 
 ## Development
 

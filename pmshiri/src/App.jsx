@@ -7,6 +7,7 @@ import {
   createPendingProduct,
   createOrderRequests,
   cancelBuyerOrderRequest,
+  deleteBuyerOrderRequest,
   deleteSellerProduct,
   fetchBuyerOrderItems,
   fetchBuyerOrders,
@@ -288,6 +289,8 @@ const copy = {
     locationPermissionDenied: 'Location permission was denied. You can still enter your address manually.',
     locationAccuracy: 'GPS accuracy', orderId: 'Order ID', contactDetails: 'Delivery contact',
     trackOrder: 'Track this order', hideTracking: 'Hide tracking', cancelOrder: 'Cancel order',
+    deleteOrder: 'Delete order', deleteOrderConfirm: 'Permanently delete this order from your history?',
+    orderDeleted: 'Order deleted from your history.',
     viewOrder: 'View order',
     cancelOrderConfirm: 'Cancel this order before it is dispatched?', orderCancelled: 'Your order was cancelled.',
     cancelledByBuyer: 'Cancelled by buyer', buyerCancelledNotice: 'The buyer cancelled this order.',
@@ -411,6 +414,8 @@ const copy = {
     locationPermissionDenied: 'लोकेशन की अनुमति नहीं मिली। आप पता खुद भर सकते हैं।',
     locationAccuracy: 'GPS की सटीकता', orderId: 'ऑर्डर आईडी', contactDetails: 'डिलीवरी संपर्क',
     trackOrder: 'ऑर्डर ट्रैक करें', hideTracking: 'ट्रैकिंग छिपाएँ', cancelOrder: 'ऑर्डर रद्द करें',
+    deleteOrder: 'ऑर्डर हटाएँ', deleteOrderConfirm: 'क्या इस ऑर्डर को हिस्ट्री से हमेशा के लिए हटाएँ?',
+    orderDeleted: 'ऑर्डर आपकी हिस्ट्री से हटा दिया गया।',
     viewOrder: 'ऑर्डर देखें',
     cancelOrderConfirm: 'डिस्पैच होने से पहले यह ऑर्डर रद्द करें?', orderCancelled: 'आपका ऑर्डर रद्द कर दिया गया।',
     cancelledByBuyer: 'खरीदार ने रद्द किया', buyerCancelledNotice: 'खरीदार ने यह ऑर्डर रद्द कर दिया।',
@@ -1225,6 +1230,24 @@ function App() {
     }
   }
 
+  async function deleteBuyerOrder(orderId) {
+    if (!window.confirm(t.deleteOrderConfirm)) return
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await deleteBuyerOrderRequest(orderId, token)
+      setDashboardNotice(t.orderDeleted)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
   async function completeBuyerOrder(orderId) {
     setDashboardAction(orderId)
     setDashboardError('')
@@ -2015,6 +2038,7 @@ function App() {
                           : t.routeStarted
                     const canTrackOrder = ['pending', 'confirmed', 'processing', 'shipped'].includes(order.order_status)
                     const canCancelOrder = ['pending', 'confirmed', 'processing'].includes(order.order_status)
+                    const canDeleteOrder = ['pending', 'cancelled', 'cancelled_by_buyer', 'completed'].includes(order.order_status)
                     return (
                       <article className="dashboard-order-card" key={order.id}>
                         <div className="dashboard-order-heading">
@@ -2101,6 +2125,11 @@ function App() {
                           {canCancelOrder && (
                             <div className="dashboard-order-actions">
                               <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => cancelBuyerOrder(order.id)}>{dashboardAction === order.id ? '…' : t.cancelOrder}</button>
+                            </div>
+                          )}
+                          {canDeleteOrder && (
+                            <div className="dashboard-order-actions">
+                              <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => deleteBuyerOrder(order.id)}>{dashboardAction === order.id ? '…' : t.deleteOrder}</button>
                             </div>
                           )}
                         </div>

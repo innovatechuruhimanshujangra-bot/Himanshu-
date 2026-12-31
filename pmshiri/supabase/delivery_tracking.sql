@@ -386,8 +386,6 @@ $$;
 revoke all on function public.complete_driver_delivery(uuid) from public;
 grant execute on function public.complete_driver_delivery(uuid) to authenticated;
 
-drop function if exists public.delete_buyer_order_request(uuid);
-
 create or replace function public.cancel_buyer_order_request(p_order_id uuid)
 returns void
 language plpgsql
@@ -416,6 +414,30 @@ $$;
 
 revoke all on function public.cancel_buyer_order_request(uuid) from public;
 grant execute on function public.cancel_buyer_order_request(uuid) to authenticated;
+
+create or replace function public.delete_buyer_order_request(p_order_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Sign in is required to delete an order.';
+  end if;
+
+  delete from public.orders
+  where id = p_order_id
+    and buyer_id = (select auth.uid())
+    and order_status in ('pending', 'cancelled', 'cancelled_by_buyer', 'completed');
+  if not found then
+    raise exception 'Only your pending, cancelled, or completed orders can be deleted.';
+  end if;
+end;
+$$;
+
+revoke all on function public.delete_buyer_order_request(uuid) from public;
+grant execute on function public.delete_buyer_order_request(uuid) to authenticated;
 
 create or replace function public.complete_buyer_order_request(p_order_id uuid)
 returns void

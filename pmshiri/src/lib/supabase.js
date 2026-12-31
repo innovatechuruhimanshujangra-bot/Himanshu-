@@ -92,6 +92,14 @@ export async function cancelBuyerOrderRequest(orderId, token) {
   })
 }
 
+export async function deleteBuyerOrderRequest(orderId, token) {
+  return databaseRequest('rpc/delete_buyer_order_request', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId },
+  })
+}
+
 export async function completeBuyerOrderRequest(orderId, token) {
   return databaseRequest('rpc/complete_buyer_order_request', {
     method: 'POST',
