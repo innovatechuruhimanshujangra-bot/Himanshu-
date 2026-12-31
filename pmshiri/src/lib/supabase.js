@@ -63,7 +63,7 @@ export async function deleteSellerProduct(productId, token) {
 
 export async function fetchSellerOrders(token) {
   const params = new URLSearchParams({
-    select: 'id,total_amount,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code',
+    select: 'id,total_amount,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,assigned_driver_id,driver_name,delivery_status,estimated_delivery_at,driver_latitude,driver_longitude,tracking_updated_at',
     order: 'created_at.desc',
   })
   return databaseRequest(`seller_order_requests?${params}`, { token })
@@ -78,10 +78,36 @@ export async function fetchSellerOrderItems(token) {
 
 export async function fetchBuyerOrders(token) {
   const params = new URLSearchParams({
-    select: 'id,total_amount,order_status,payment_status,shipping_name,created_at',
+    select: 'id,total_amount,order_status,payment_status,payment_method,shipping_name,shipping_latitude,shipping_longitude,created_at',
     order: 'created_at.desc',
   })
   return databaseRequest(`orders?${params}`, { token })
+}
+
+export async function fetchCurrentProfile(userId, token) {
+  const params = new URLSearchParams({
+    select: 'id,role',
+    id: `eq.${userId}`,
+  })
+  const [profile] = await databaseRequest(`profiles?${params}`, { token })
+  return profile || null
+}
+
+export async function fetchDriverOrders(driverId, token) {
+  const params = new URLSearchParams({
+    select: 'id,order_status,created_at,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,assigned_driver_id',
+    assigned_driver_id: `eq.${driverId}`,
+    order: 'created_at.desc',
+  })
+  return databaseRequest(`orders?${params}`, { token })
+}
+
+export async function fetchOrderTracking(token) {
+  const params = new URLSearchParams({
+    select: 'order_id,driver_id,latitude,longitude,status,estimated_delivery_at,updated_at',
+    order: 'updated_at.desc',
+  })
+  return databaseRequest(`delivery_tracking?${params}`, { token })
 }
 
 export async function fetchBuyerOrderItems(token) {
@@ -92,7 +118,7 @@ export async function fetchBuyerOrderItems(token) {
 }
 
 export async function createOrderRequests({ items, shipping }, token) {
-  return databaseRequest('rpc/create_marketplace_order_requests', {
+  return databaseRequest('rpc/create_marketplace_order_requests_with_location', {
     method: 'POST',
     token,
     body: {
@@ -103,7 +129,41 @@ export async function createOrderRequests({ items, shipping }, token) {
       p_shipping_district: shipping.district,
       p_shipping_city: shipping.city,
       p_shipping_postal_code: shipping.postalCode,
+      p_shipping_latitude: shipping.latitude,
+      p_shipping_longitude: shipping.longitude,
     },
+  })
+}
+
+export async function assignDeliveryDriver(orderId, driverEmail, estimatedDeliveryAt, token) {
+  return databaseRequest('rpc/assign_delivery_driver', {
+    method: 'POST',
+    token,
+    body: {
+      p_order_id: orderId,
+      p_driver_email: driverEmail,
+      p_estimated_delivery_at: estimatedDeliveryAt || null,
+    },
+  })
+}
+
+export async function updateDriverLocation(orderId, latitude, longitude, token) {
+  return databaseRequest('rpc/update_driver_location', {
+    method: 'POST',
+    token,
+    body: {
+      p_order_id: orderId,
+      p_latitude: latitude,
+      p_longitude: longitude,
+    },
+  })
+}
+
+export async function completeDriverDelivery(orderId, token) {
+  return databaseRequest('rpc/complete_driver_delivery', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId },
   })
 }
 

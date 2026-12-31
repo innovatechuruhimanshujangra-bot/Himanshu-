@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   acceptSessionFromUrl,
+  assignDeliveryDriver,
+  completeDriverDelivery,
   createPendingProduct,
   createOrderRequests,
   deleteSellerProduct,
   fetchBuyerOrderItems,
   fetchBuyerOrders,
+  fetchCurrentProfile,
+  fetchDriverOrders,
+  fetchOrderTracking,
   fetchPublicProducts,
   fetchSellerOrderItems,
   fetchSellerOrders,
@@ -18,6 +23,7 @@ import {
   signOut,
   supabaseConfigured,
   updatePassword,
+  updateDriverLocation,
   uploadListingAssets,
   respondToSellerOrder,
   verifyEmailToken,
@@ -155,6 +161,32 @@ function mapPublicProduct(row) {
   }
 }
 
+function hasCoordinates(latitude, longitude) {
+  return latitude !== null && latitude !== undefined
+    && longitude !== null && longitude !== undefined
+    && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
+}
+
+function getTrackingMapUrl(latitude, longitude, destinationLatitude, destinationLongitude) {
+  const driverLat = Number(latitude)
+  const driverLng = Number(longitude)
+  const destination = hasCoordinates(destinationLatitude, destinationLongitude)
+    ? [{ latitude: Number(destinationLatitude), longitude: Number(destinationLongitude) }]
+    : []
+  const points = [{ latitude: driverLat, longitude: driverLng }, ...destination]
+  const padding = 0.01
+  const minLatitude = Math.min(...points.map((point) => point.latitude)) - padding
+  const maxLatitude = Math.max(...points.map((point) => point.latitude)) + padding
+  const minLongitude = Math.min(...points.map((point) => point.longitude)) - padding
+  const maxLongitude = Math.max(...points.map((point) => point.longitude)) + padding
+  const bounds = [minLongitude, minLatitude, maxLongitude, maxLatitude].join(',')
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bounds)}&layer=mapnik&marker=${driverLat}%2C${driverLng}`
+}
+
+function getTrackingRouteUrl(driverLatitude, driverLongitude, destinationLatitude, destinationLongitude) {
+  return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${driverLatitude}%2C${driverLongitude}%3B${destinationLatitude}%2C${destinationLongitude}`
+}
+
 const copy = {
   en: {
     navHome: 'Home', navExplore: 'Explore', navSell: 'Sell with us', signIn: 'Sign in',
@@ -183,8 +215,11 @@ const copy = {
     remove: 'Remove', checkoutTitle: 'A few details, then checkout', orderSummary: 'Order summary',
     fullName: 'Full name', email: 'Email address', phone: 'Mobile number',
     address: 'Street address', district: 'District', city: 'City or village', postal: 'Postal code',
-    placeOrder: 'Send order request', paymentPending: 'Manual order request',
-    paymentInfo: 'This sends an order request only. No online payment is collected; arrange payment and delivery with the seller.',
+    useLocation: 'Use my current location', locationOptional: 'Optional. Saved with your order, shared after acceptance, and displayed via OpenStreetMap.',
+    locationAdded: 'Current location added', locationUnavailable: 'Location is unavailable. You can still enter your address manually.',
+    locationPermissionDenied: 'Location permission was denied. You can still enter your address manually.',
+    placeOrder: 'Place cash-on-delivery order', paymentPending: 'Cash on delivery',
+    paymentInfo: 'Pay the seller when your order arrives. No online payment is collected.',
     backCart: 'Back to cart', dashboard: 'My dashboard', myOrders: 'My orders', purchases: 'My purchases',
     sellerDashboard: 'Seller dashboard', welcome: 'Your Artrekha space',
     myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests',
@@ -193,10 +228,19 @@ const copy = {
     viewOrderRequests: 'Review requests',
     deleteListing: 'Delete listing', deleteConfirm: 'Delete this listing? This cannot be undone.',
     listingDeleted: 'Listing deleted.', listingPublished: 'Published', listingPending: 'Pending upload',
-    orderRequestSent: 'Order request sent. The seller will review it in their dashboard.',
+    orderRequestSent: 'Cash-on-delivery order placed. The seller will review your request.',
     orderStatus: 'Status', orderTotal: 'Order total', buyerLabel: 'Buyer',
     acceptOrder: 'Accept order', rejectOrder: 'Decline', orderAccepted: 'Order accepted. Delivery details are now available.',
     orderRejected: 'Order request declined.', deliveryDetails: 'Delivery details',
+    cashOnDelivery: 'Cash on delivery', orderShipped: 'Out for delivery', orderDelivered: 'Delivered',
+    assignDriver: 'Assign delivery driver', assignedDriver: 'Assigned driver', driverEmail: 'Driver account email', estimatedDelivery: 'Estimated delivery date',
+    driverAssigned: 'Driver assigned and delivery date saved.', driverEmailRequired: 'Enter the driver account email.',
+    driverDashboard: 'Driver deliveries',     noDriverOrders: 'No deliveries have been assigned to you.',
+    startTracking: 'Start live location', trackingActive: 'Sharing live location', markDelivered: 'Mark delivered',
+    trackingStarted: 'Live location sharing started.', deliveryCompleted: 'Delivery marked complete.',
+    driverTrackingInfo: 'Your location is shared with the buyer while this page is open. Mark delivered to stop.',
+    waitingForDriver: 'Waiting for the driver to start location sharing.', trackingMap: 'Live driver location',
+    openRoute: 'Open route in map', lastLocationUpdate: 'Location updated',
     noBuyerOrders: 'You have not placed any order requests yet.',
     requestPending: 'Waiting for seller response', requestConfirmed: 'Accepted by seller',
     requestDeclined: 'Declined by seller', dashboardLoading: 'Loading your dashboard…',
@@ -275,8 +319,11 @@ const copy = {
     remove: 'हटाएँ', checkoutTitle: 'चेकआउट से पहले कुछ जानकारी', orderSummary: 'ऑर्डर सारांश',
     fullName: 'पूरा नाम', email: 'ईमेल पता', phone: 'मोबाइल नंबर',
     address: 'सड़क का पता', district: 'ज़िला', city: 'शहर या गाँव', postal: 'पिन कोड',
-    placeOrder: 'ऑर्डर अनुरोध भेजें', paymentPending: 'मैन्युअल ऑर्डर अनुरोध',
-    paymentInfo: 'यह सिर्फ़ ऑर्डर अनुरोध भेजेगा। ऑनलाइन भुगतान नहीं होगा; भुगतान और डिलीवरी विक्रेता से तय करें।',
+    useLocation: 'मेरी मौजूदा लोकेशन इस्तेमाल करें', locationOptional: 'वैकल्पिक। लोकेशन ऑर्डर के साथ सेव होगी और स्वीकार होने के बाद विक्रेता/ड्राइवर तथा OpenStreetMap पर दिखेगी।',
+    locationAdded: 'मौजूदा लोकेशन जोड़ दी गई', locationUnavailable: 'लोकेशन उपलब्ध नहीं है। आप पता खुद भर सकते हैं।',
+    locationPermissionDenied: 'लोकेशन की अनुमति नहीं मिली। आप पता खुद भर सकते हैं।',
+    placeOrder: 'कैश ऑन डिलीवरी ऑर्डर करें', paymentPending: 'कैश ऑन डिलीवरी',
+    paymentInfo: 'ऑर्डर पहुँचने पर विक्रेता को भुगतान करें। ऑनलाइन भुगतान नहीं लिया जाएगा।',
     backCart: 'कार्ट पर वापस जाएँ', dashboard: 'मेरा डैशबोर्ड', myOrders: 'मेरे ऑर्डर', purchases: 'मेरी खरीदारी',
     sellerDashboard: 'विक्रेता डैशबोर्ड', welcome: 'आपका Artrekha स्थान',
     myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध',
@@ -285,10 +332,19 @@ const copy = {
     viewOrderRequests: 'अनुरोध देखें',
     deleteListing: 'लिस्टिंग हटाएँ', deleteConfirm: 'यह लिस्टिंग हटाएँ? यह वापस नहीं होगी।',
     listingDeleted: 'लिस्टिंग हटा दी गई।', listingPublished: 'प्रकाशित', listingPending: 'अपलोड बाकी',
-    orderRequestSent: 'ऑर्डर अनुरोध भेज दिया। विक्रेता उसे अपने डैशबोर्ड में देखेगा।',
+    orderRequestSent: 'कैश ऑन डिलीवरी ऑर्डर भेज दिया। विक्रेता आपके अनुरोध की पुष्टि करेगा।',
     orderStatus: 'स्थिति', orderTotal: 'ऑर्डर कुल', buyerLabel: 'खरीदार',
     acceptOrder: 'ऑर्डर स्वीकारें', rejectOrder: 'मना करें', orderAccepted: 'ऑर्डर स्वीकार हुआ। अब डिलीवरी की जानकारी दिखेगी।',
     orderRejected: 'ऑर्डर अनुरोध अस्वीकार किया।', deliveryDetails: 'डिलीवरी की जानकारी',
+    cashOnDelivery: 'कैश ऑन डिलीवरी', orderShipped: 'डिलीवरी के लिए निकल गया', orderDelivered: 'डिलीवर हो गया',
+    assignDriver: 'डिलीवरी ड्राइवर दें', assignedDriver: 'दिया गया ड्राइवर', driverEmail: 'ड्राइवर अकाउंट का ईमेल', estimatedDelivery: 'डिलीवरी की अनुमानित तारीख',
+    driverAssigned: 'ड्राइवर और डिलीवरी की तारीख सेव हो गई।', driverEmailRequired: 'ड्राइवर अकाउंट का ईमेल भरें।',
+    driverDashboard: 'ड्राइवर की डिलीवरी', noDriverOrders: 'आपको अभी कोई डिलीवरी नहीं दी गई है।',
+    startTracking: 'लाइव लोकेशन शुरू करें', trackingActive: 'लाइव लोकेशन साझा हो रही है', markDelivered: 'डिलीवर हुआ चिह्नित करें',
+    trackingStarted: 'लाइव लोकेशन साझा करना शुरू हुआ।', deliveryCompleted: 'डिलीवरी पूरी चिह्नित हुई।',
+    driverTrackingInfo: 'यह पेज खुला रहने पर आपकी लोकेशन खरीदार को दिखेगी। रोकने के लिए डिलीवर हुआ चिह्नित करें।',
+    waitingForDriver: 'ड्राइवर के लोकेशन साझा करना शुरू करने का इंतज़ार है।', trackingMap: 'ड्राइवर की लाइव लोकेशन',
+    openRoute: 'मैप में रास्ता खोलें', lastLocationUpdate: 'लोकेशन अपडेट',
     noBuyerOrders: 'आपने अभी कोई ऑर्डर अनुरोध नहीं भेजा है।',
     requestPending: 'विक्रेता के जवाब का इंतज़ार', requestConfirmed: 'विक्रेता ने स्वीकार किया',
     requestDeclined: 'विक्रेता ने मना किया', dashboardLoading: 'डैशबोर्ड लोड हो रहा है…',
@@ -409,16 +465,19 @@ function App() {
   const [listingBusy, setListingBusy] = useState(false)
   const [listingError, setListingError] = useState('')
   const [listingSuccess, setListingSuccess] = useState(false)
-  const [checkoutForm, setCheckoutForm] = useState({ name: '', phone: '', address: '', district: '', city: '', postalCode: '' })
+  const [checkoutForm, setCheckoutForm] = useState({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null })
   const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [checkoutLocationBusy, setCheckoutLocationBusy] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [checkoutConfirmation, setCheckoutConfirmation] = useState([])
-  const [dashboardData, setDashboardData] = useState({ listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [] })
+  const [dashboardData, setDashboardData] = useState({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], driverOrders: [], tracking: [] })
   const [dashboardLoading, setDashboardLoading] = useState(false)
   const [dashboardError, setDashboardError] = useState('')
   const [dashboardNotice, setDashboardNotice] = useState('')
   const [dashboardRefresh, setDashboardRefresh] = useState(0)
   const [dashboardAction, setDashboardAction] = useState('')
+  const [driverAssignments, setDriverAssignments] = useState({})
+  const [trackingOrderId, setTrackingOrderId] = useState('')
   const [helpMailLink, setHelpMailLink] = useState('')
   const [marketProducts, setMarketProducts] = useState(supabaseConfigured ? [] : products)
   const [catalogLoading, setCatalogLoading] = useState(false)
@@ -496,14 +555,17 @@ function App() {
     async function loadDashboard() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
-      const [listings, sellerOrders, sellerItems, buyerOrders, buyerItems] = await Promise.all([
+      const [profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, driverOrders, tracking] = await Promise.all([
+        fetchCurrentProfile(authUser.id, token),
         fetchSellerProducts(authUser.id, token),
         fetchSellerOrders(token),
         fetchSellerOrderItems(token),
         fetchBuyerOrders(token),
         fetchBuyerOrderItems(token),
+        fetchDriverOrders(authUser.id, token),
+        fetchOrderTracking(token),
       ])
-      if (active) setDashboardData({ listings, sellerOrders, sellerItems, buyerOrders, buyerItems })
+      if (active) setDashboardData({ profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, driverOrders, tracking })
     }
 
     loadDashboard()
@@ -518,6 +580,69 @@ function App() {
     const interval = window.setInterval(() => setDashboardRefresh((current) => current + 1), 30_000)
     return () => window.clearInterval(interval)
   }, [page, authUser])
+
+  useEffect(() => {
+    const hasLiveDelivery = dashboardData.buyerOrders.some((order) => order.order_status === 'shipped')
+    if (page !== 'dashboard' || !authUser || !supabaseConfigured || !hasLiveDelivery) return undefined
+    let active = true
+    const refreshTracking = async () => {
+      try {
+        const token = await getAccessToken()
+        if (!token) throw new Error(t.authTryAgain)
+        const tracking = await fetchOrderTracking(token)
+        if (active) setDashboardData((current) => ({ ...current, tracking }))
+      } catch (error) {
+        if (active) setDashboardError(error.message || t.authTryAgain)
+      }
+    }
+    const interval = window.setInterval(refreshTracking, 15_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [page, authUser, supabaseConfigured, dashboardData.buyerOrders])
+
+  useEffect(() => {
+    if (!trackingOrderId) return undefined
+    if (!navigator.geolocation) {
+      setDashboardError(t.locationUnavailable)
+      setTrackingOrderId('')
+      return undefined
+    }
+
+    let active = true
+    let lastSentAt = 0
+    let started = false
+    const watchId = navigator.geolocation.watchPosition(async ({ coords }) => {
+      const now = Date.now()
+      if (now - lastSentAt < 15_000) return
+      lastSentAt = now
+      try {
+        const token = await getAccessToken()
+        if (!token) throw new Error(t.authTryAgain)
+        await updateDriverLocation(trackingOrderId, coords.latitude, coords.longitude, token)
+        if (active && !started) {
+          started = true
+          setDashboardNotice(t.trackingStarted)
+          setDashboardRefresh((current) => current + 1)
+        }
+      } catch (error) {
+        if (active) {
+          setDashboardError(error.message || t.authTryAgain)
+          setTrackingOrderId('')
+        }
+      }
+    }, (error) => {
+      if (!active) return
+      setDashboardError(error.code === 1 ? t.locationPermissionDenied : t.locationUnavailable)
+      setTrackingOrderId('')
+    }, { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 })
+
+    return () => {
+      active = false
+      navigator.geolocation.clearWatch(watchId)
+    }
+  }, [trackingOrderId])
 
   useEffect(() => {
     if (!authUser) return
@@ -669,12 +794,14 @@ function App() {
     try {
       await signOut()
       setAuthUser(null)
-      setDashboardData({ listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [] })
+      setDashboardData({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], driverOrders: [], tracking: [] })
       setDashboardRefresh(0)
       setDashboardNotice('')
       setDashboardError('')
       setListingSuccess(false)
-      setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '' })
+      setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null })
+      setDriverAssignments({})
+      setTrackingOrderId('')
       setAuthForm({ name: '', email: '', phone: '', password: '', confirmPassword: '', acceptedTerms: false })
       navigate('home')
     } catch (error) {
@@ -759,6 +886,27 @@ function App() {
     }
   }
 
+  function requestCheckoutLocation() {
+    if (!navigator.geolocation) {
+      setCheckoutError(t.locationUnavailable)
+      return
+    }
+
+    setCheckoutLocationBusy(true)
+    setCheckoutError('')
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setCheckoutForm((current) => ({
+        ...current,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      }))
+      setCheckoutLocationBusy(false)
+    }, (error) => {
+      setCheckoutError(error.code === 1 ? t.locationPermissionDenied : t.locationUnavailable)
+      setCheckoutLocationBusy(false)
+    }, { enableHighAccuracy: true, maximumAge: 60_000, timeout: 20_000 })
+  }
+
   async function removeSellerListing(productId) {
     if (!window.confirm(t.deleteConfirm)) return
     setDashboardAction(productId)
@@ -792,6 +940,53 @@ function App() {
     } finally {
       setDashboardAction('')
     }
+  }
+
+  async function assignDriver(orderId) {
+    const assignment = driverAssignments[orderId] || {}
+    if (!assignment.email?.trim()) {
+      setDashboardError(t.driverEmailRequired)
+      return
+    }
+
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await assignDeliveryDriver(orderId, assignment.email.trim(), assignment.estimatedDate || null, token)
+      setDashboardNotice(t.driverAssigned)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  async function finishDriverDelivery(orderId) {
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await completeDriverDelivery(orderId, token)
+      setTrackingOrderId('')
+      setDashboardNotice(t.deliveryCompleted)
+      setDashboardRefresh((current) => current + 1)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  function startDriverTracking(orderId) {
+    setDashboardError('')
+    setDashboardNotice('')
+    setTrackingOrderId(orderId)
   }
 
   async function submitListing(event) {
@@ -1108,6 +1303,12 @@ function App() {
                 <label className="form-field"><span>{t.fullName}</span><input required autoComplete="name" value={checkoutForm.name} onChange={(event) => setCheckoutForm({ ...checkoutForm, name: event.target.value })} /></label>
                 <label className="form-field"><span>{t.phone}</span><input required autoComplete="tel" type="tel" value={checkoutForm.phone} onChange={(event) => setCheckoutForm({ ...checkoutForm, phone: event.target.value })} /></label>
                 <label className="form-field full-field"><span>{t.address}</span><input required autoComplete="street-address" value={checkoutForm.address} onChange={(event) => setCheckoutForm({ ...checkoutForm, address: event.target.value })} /></label>
+                <div className="checkout-location full-field">
+                  <button className="button-secondary" type="button" onClick={requestCheckoutLocation} disabled={checkoutLocationBusy}>
+                    {checkoutLocationBusy ? '…' : t.useLocation}
+                  </button>
+                  <p>{checkoutForm.latitude === null ? t.locationOptional : t.locationAdded}</p>
+                </div>
                 <label className="form-field"><span>{t.district}</span><input required value={checkoutForm.district} onChange={(event) => setCheckoutForm({ ...checkoutForm, district: event.target.value })} /></label>
                 <label className="form-field"><span>{t.city}</span><input required autoComplete="address-level2" value={checkoutForm.city} onChange={(event) => setCheckoutForm({ ...checkoutForm, city: event.target.value })} /></label>
                 <label className="form-field"><span>{t.postal}</span><input required autoComplete="postal-code" inputMode="numeric" value={checkoutForm.postalCode} onChange={(event) => setCheckoutForm({ ...checkoutForm, postalCode: event.target.value })} /></label>
@@ -1195,13 +1396,80 @@ function App() {
     )
   }
 
+  function formatDeliveryDate(value) {
+    if (!value) return ''
+    const date = new Date(`${String(value).slice(0, 10)}T00:00:00`)
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')
+  }
+
+  function DriverDashboardPage() {
+    return (
+      <main className="page-main inner-page dashboard-page">
+        <div className="page-intro-row">
+          <div>
+            <span className="eyebrow muted-eyebrow">{t.driverDashboard}</span>
+            <h1>{authUser?.user_metadata?.full_name || authUser?.email}</h1>
+            <p>{authUser?.email}</p>
+          </div>
+          <button className="button-secondary" type="button" onClick={handleSignOut}>{t.signOut}</button>
+        </div>
+        {dashboardNotice && <p className="auth-feedback dashboard-notice" role="status">{dashboardNotice}</p>}
+        {dashboardError && <p className="auth-feedback auth-failure" role="alert">{dashboardError}</p>}
+        <section className="dashboard-section">
+          <div className="dashboard-section-heading"><h2>{t.driverDashboard}</h2><span>{dashboardData.driverOrders.length}</span></div>
+          {dashboardData.driverOrders.length === 0
+            ? <p className="dashboard-section-empty">{t.noDriverOrders}</p>
+            : <div className="dashboard-order-list">
+              {dashboardData.driverOrders.map((order) => {
+                const tracking = dashboardData.tracking.find((row) => row.order_id === order.id)
+                return (
+                  <article className="dashboard-order-card" key={order.id}>
+                    <div className="dashboard-order-heading">
+                      <div><span className="dashboard-status">{order.order_status === 'delivered' ? t.orderDelivered : order.order_status === 'shipped' ? t.orderShipped : t.requestConfirmed}</span><h3>{order.shipping_name}</h3></div>
+                      <strong>{tracking?.estimated_delivery_at ? formatDeliveryDate(tracking.estimated_delivery_at) : ''}</strong>
+                    </div>
+                    <div className="dashboard-delivery">
+                      <strong>{t.deliveryDetails}</strong>
+                      <span>{order.shipping_phone}</span>
+                      <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
+                      {hasCoordinates(order.shipping_latitude, order.shipping_longitude) && (
+                        <a href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
+                      )}
+                    </div>
+                    {tracking?.status === 'in_transit' && <p className="tracking-update">{t.trackingActive}</p>}
+                    <p className="tracking-update">{t.driverTrackingInfo}</p>
+                    {order.order_status !== 'delivered' && order.order_status !== 'cancelled' && (
+                      <div className="dashboard-order-actions">
+                        <button className="button-primary" type="button" disabled={dashboardAction === order.id || Boolean(trackingOrderId)} onClick={() => startDriverTracking(order.id)}>
+                          {trackingOrderId === order.id ? t.trackingActive : t.startTracking}
+                        </button>
+                        <button className="button-secondary" type="button" disabled={dashboardAction === order.id || tracking?.status !== 'in_transit'} onClick={() => finishDriverDelivery(order.id)}>
+                          {dashboardAction === order.id ? '…' : t.markDelivered}
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
+            </div>}
+        </section>
+      </main>
+    )
+  }
+
   function DashboardPage() {
+    if (dashboardData.profile?.role === 'driver') return DriverDashboardPage()
+
     const pendingSellerOrders = dashboardData.sellerOrders.filter((order) => order.order_status === 'pending')
     const statusLabel = (status) => status === 'confirmed'
       ? t.requestConfirmed
       : status === 'cancelled'
         ? t.requestDeclined
-        : t.requestPending
+        : status === 'shipped'
+          ? t.orderShipped
+          : status === 'delivered'
+            ? t.orderDelivered
+            : t.requestPending
 
     return (
       <main className="page-main inner-page dashboard-page">
@@ -1268,6 +1536,7 @@ function App() {
                   {dashboardData.sellerOrders.map((order) => {
                     const items = dashboardData.sellerItems.filter((item) => item.order_id === order.id)
                     const accepted = ['confirmed', 'processing', 'shipped', 'delivered'].includes(order.order_status)
+                    const canAssignDriver = ['confirmed', 'processing'].includes(order.order_status)
                     return (
                       <article className="dashboard-order-card" key={order.id}>
                         <div className="dashboard-order-heading">
@@ -1288,6 +1557,23 @@ function App() {
                             <strong>{t.deliveryDetails}</strong>
                             <span>{order.shipping_phone}</span>
                             <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
+                            <strong>{t.cashOnDelivery}</strong>
+                            {order.driver_name && <span>{t.assignedDriver}: {order.driver_name}</span>}
+                            {order.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(order.estimated_delivery_at)}</span>}
+                            {order.delivery_status === 'in_transit' && <span>{t.trackingActive}</span>}
+                            {hasCoordinates(order.shipping_latitude, order.shipping_longitude) && (
+                              <a href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
+                            )}
+                          </div>
+                        )}
+                        {canAssignDriver && (
+                          <div className="driver-assignment">
+                            <strong>{t.assignDriver}</strong>
+                            <div className="driver-assignment-fields">
+                              <label className="form-field"><span>{t.driverEmail}</span><input type="email" autoComplete="email" required value={driverAssignments[order.id]?.email || ''} onChange={(event) => setDriverAssignments((current) => ({ ...current, [order.id]: { ...current[order.id], email: event.target.value } }))} /></label>
+                              <label className="form-field"><span>{t.estimatedDelivery}</span><input type="date" min={new Date().toISOString().slice(0, 10)} value={driverAssignments[order.id]?.estimatedDate ?? String(order.estimated_delivery_at || '').slice(0, 10)} onChange={(event) => setDriverAssignments((current) => ({ ...current, [order.id]: { ...current[order.id], estimatedDate: event.target.value } }))} /></label>
+                              <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => assignDriver(order.id)}>{dashboardAction === order.id ? '…' : t.assignDriver}</button>
+                            </div>
                           </div>
                         )}
                         {order.order_status === 'pending' && (
@@ -1309,6 +1595,9 @@ function App() {
                 : <div className="dashboard-order-list">
                   {dashboardData.buyerOrders.map((order) => {
                     const items = dashboardData.buyerItems.filter((item) => item.order_id === order.id)
+                    const tracking = dashboardData.tracking.find((row) => row.order_id === order.id)
+                    const hasDriverLocation = hasCoordinates(tracking?.latitude, tracking?.longitude)
+                    const hasDestination = hasCoordinates(order.shipping_latitude, order.shipping_longitude)
                     return (
                       <article className="dashboard-order-card" key={order.id}>
                         <div className="dashboard-order-heading">
@@ -1317,6 +1606,20 @@ function App() {
                         </div>
                         <div className="dashboard-order-items">
                           {items.map((item, index) => <div className="dashboard-order-item" key={`${order.id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>{money(Number(item.unit_price) * item.quantity)}</strong></div>)}
+                        </div>
+                        <div className="dashboard-delivery">
+                          <strong>{t.cashOnDelivery}</strong>
+                          {tracking?.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(tracking.estimated_delivery_at)}</span>}
+                          {order.order_status === 'shipped' && hasDriverLocation && (
+                            <>
+                              <strong>{t.trackingMap}</strong>
+                              <iframe className="delivery-map" title={t.trackingMap} loading="lazy" src={getTrackingMapUrl(tracking.latitude, tracking.longitude, order.shipping_latitude, order.shipping_longitude)} />
+                              <span>{t.lastLocationUpdate}: {new Date(tracking.updated_at).toLocaleTimeString(language === 'hi' ? 'hi-IN' : 'en-IN')}</span>
+                              {hasDestination && <a href={getTrackingRouteUrl(tracking.latitude, tracking.longitude, order.shipping_latitude, order.shipping_longitude)} target="_blank" rel="noreferrer">{t.openRoute}</a>}
+                            </>
+                          )}
+                          {order.order_status === 'shipped' && !hasDriverLocation && <span>{t.waitingForDriver}</span>}
+                          {order.order_status === 'delivered' && <span>{t.orderDelivered}</span>}
                         </div>
                       </article>
                     )

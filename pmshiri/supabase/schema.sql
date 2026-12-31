@@ -472,3 +472,5 @@ create policy "Buyers download files for paid purchases"
         and orders.payment_status = 'paid'
     )
   );
+
+notify pgrst, 'reload schema';
