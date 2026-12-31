@@ -23,7 +23,17 @@ Artrekha is a responsive student marketplace built with React and Vite. Supabase
 
 There is no separate delivery-driver account or assignment. After accepting an order, the seller can see the buyer's delivery details and optional location, set an estimated delivery date, and start delivery from the seller dashboard. To share live progress, the seller must grant browser location permission and keep the site open during delivery. Location samples are sent on a best-effort five-second cadence; browser GPS may update less often.
 
-The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. To create the first administrator, use the Supabase SQL Editor as the project owner and update that verified user's `profiles.role` to `admin`.
+The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. The admin dashboard is available only to an authenticated account whose profile role is `admin`; database row-level security remains the authority for all admin data and actions. To promote a verified account, run this in the Supabase SQL Editor as the project owner:
+
+```sql
+update public.profiles
+set role = 'admin'
+where id = (
+  select id from auth.users where email = 'YOUR_ADMIN_EMAIL'
+);
+```
+
+Never put an account password in source code, SQL, or frontend environment variables.
 
 The shopping cart is stored in this browser per signed-in account; one account's cart is not shown to another account. Opening the cart or checkout refreshes the approved catalog and removes listings that are no longer available. Buyers can cancel orders until dispatch and delete pending, cancelled, or completed orders from their history. After a delivery is marked delivered, the buyer can confirm receipt to mark the order complete. Seller/buyer in-app order alerts poll while the site is open and are not browser push notifications.
 

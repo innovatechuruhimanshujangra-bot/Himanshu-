@@ -3,6 +3,10 @@ import {
   acceptSessionFromUrl,
   completeBuyerOrderRequest,
   completeSellerDelivery,
+  fetchAdminOrderItems,
+  fetchAdminOrders,
+  fetchAdminProducts,
+  fetchAdminProfiles,
   createPendingProduct,
   createOrderRequests,
   cancelBuyerOrderRequest,
@@ -24,6 +28,7 @@ import {
   signOut,
   supabaseConfigured,
   updatePassword,
+  updateAdminProductStatus,
   updateSellerLocation,
   startSellerDelivery,
   uploadListingAssets,
@@ -261,6 +266,8 @@ const copy = {
     cart: 'Cart', tagline: 'Your Talent. Your Creation. Your Earning.',
     hindiTagline: 'हुनर को पहचान, पहचान को कमाई!', intro: 'A little creativity goes a long way.',
     introText: 'A thoughtful marketplace for the things students make, learn, and love.',
+    madeByStudents: 'Made by students', thoughtfullyFound: 'Thoughtfully found',
+    cashOnDeliveryOrders: 'Cash on delivery',
     buyProducts: 'Explore the marketplace', buyDesc: 'Find one-of-a-kind art, helpful notes, and brilliant school projects.',
     startSelling: 'Share what you make', sellDesc: 'Give your creativity a home. Your next customer is already looking.',
     browse: 'Browse products', listProducts: 'List your products', categoryEyebrow: 'A good place to start',
@@ -311,10 +318,21 @@ const copy = {
     paymentInfo: 'Pay the seller when your order arrives. No online payment is collected.',
     backCart: 'Back to cart', dashboard: 'My dashboard', myOrders: 'My orders', purchases: 'My purchases',
     sellerDashboard: 'Seller dashboard', welcome: 'Your Artrekha space',
+    dashboardIntro: 'Your creations, order requests, and deliveries—together in one place.',
+    adminDashboard: 'Admin dashboard', totalAccounts: 'Accounts', totalListings: 'Listings',
+    pendingReview: 'Pending review', totalOrders: 'Orders', adminProducts: 'Listing review',
+    adminOrders: 'Recent orders', adminAccounts: 'Accounts', approveListing: 'Approve listing',
+    rejectListing: 'Reject listing', adminProductApproved: 'Listing approved and published.',
+    adminProductRejected: 'Listing rejected.', noPendingListings: 'No listings are waiting for review.',
+    noAdminOrders: 'No orders have been placed yet.', roleColumn: 'Account type',
+    rejectedStatus: 'Rejected', pendingStatus: 'Pending',
     myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests', openSection: 'Open page',
+    newRequests: 'New requests', acceptedOrders: 'Accepted orders', allOrders: 'All orders',
+    noAcceptedOrders: 'No accepted orders yet.',
     noListings: 'You have not listed any products yet.', noSellerOrders: 'No new order requests yet.',
     newOrderNotification: 'New order request', orderedItems: 'requested these products:',
-    viewOrderRequests: 'Review requests',
+    viewOrderRequests: 'Review requests', notifications: 'Notifications',
+    noNotifications: 'You are all caught up.', reviewRequest: 'Review request',
     deleteListing: 'Delete listing', deleteConfirm: 'Delete this listing? This cannot be undone.',
     listingDeleted: 'Listing deleted.', listingPublished: 'Published', listingPending: 'Pending upload',
     orderRequestSent: 'Cash-on-delivery order placed. The seller will review your request.',
@@ -352,6 +370,7 @@ const copy = {
     darkMode: 'Dark mode', lightMode: 'Light mode', english: 'English', hindi: 'हिंदी',
     developerPageTitle: 'Developer', developerIntro: 'The people behind Artrekha.',
     notProvided: 'Not provided', homeTab: 'Home', myOrdersTab: 'My orders',
+    sellerRole: 'Seller account', buyerRole: 'Buyer account', adminRole: 'Administrator', accountOverview: 'Account overview',
     moreOptions: 'More options', mobileNavigation: 'Main navigation',
     emailAppNotice: 'Review the message in your email app and press Send there.',
     helpSubject: 'Artrekha support request',
@@ -390,6 +409,8 @@ const copy = {
     cart: 'कार्ट', tagline: 'Your Talent. Your Creation. Your Earning.',
     hindiTagline: 'हुनर को पहचान, पहचान को कमाई!', intro: 'छोटी-सी रचनात्मकता, बड़ा कमाल।',
     introText: 'छात्रों की बनाई, सीखी और पसंद की चीज़ों के लिए एक खास बाज़ार।',
+    madeByStudents: 'छात्रों की बनाई', thoughtfullyFound: 'ध्यान से चुनी गई',
+    cashOnDeliveryOrders: 'कैश ऑन डिलीवरी',
     buyProducts: 'मार्केटप्लेस देखें', buyDesc: 'अनोखी कला, उपयोगी नोट्स और शानदार स्कूल प्रोजेक्ट खोजें।',
     startSelling: 'अपनी रचना साझा करें', sellDesc: 'अपनी रचनात्मकता को एक जगह दें। कोई आपका इंतज़ार कर रहा है।',
     browse: 'उत्पाद देखें', listProducts: 'उत्पाद सूचीबद्ध करें', categoryEyebrow: 'शुरुआत यहीं से करें',
@@ -440,10 +461,21 @@ const copy = {
     paymentInfo: 'ऑर्डर पहुँचने पर विक्रेता को भुगतान करें। ऑनलाइन भुगतान नहीं लिया जाएगा।',
     backCart: 'कार्ट पर वापस जाएँ', dashboard: 'मेरा डैशबोर्ड', myOrders: 'मेरे ऑर्डर', purchases: 'मेरी खरीदारी',
     sellerDashboard: 'विक्रेता डैशबोर्ड', welcome: 'आपका Artrekha स्थान',
+    dashboardIntro: 'आपकी रचनाएँ, ऑर्डर अनुरोध और डिलीवरी—सब एक ही जगह।',
+    adminDashboard: 'एडमिन डैशबोर्ड', totalAccounts: 'अकाउंट', totalListings: 'लिस्टिंग',
+    pendingReview: 'समीक्षा बाकी', totalOrders: 'ऑर्डर', adminProducts: 'लिस्टिंग की समीक्षा',
+    adminOrders: 'हाल के ऑर्डर', adminAccounts: 'अकाउंट', approveListing: 'लिस्टिंग स्वीकारें',
+    rejectListing: 'लिस्टिंग अस्वीकारें', adminProductApproved: 'लिस्टिंग स्वीकार कर प्रकाशित हुई।',
+    adminProductRejected: 'लिस्टिंग अस्वीकार की गई।', noPendingListings: 'समीक्षा के लिए कोई लिस्टिंग बाकी नहीं।',
+    noAdminOrders: 'अभी कोई ऑर्डर नहीं है।', roleColumn: 'अकाउंट प्रकार',
+    rejectedStatus: 'अस्वीकृत', pendingStatus: 'बाकी',
     myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध', openSection: 'पेज खोलें',
+    newRequests: 'नए अनुरोध', acceptedOrders: 'स्वीकृत ऑर्डर', allOrders: 'सभी ऑर्डर',
+    noAcceptedOrders: 'अभी कोई स्वीकृत ऑर्डर नहीं है।',
     noListings: 'आपने अभी कोई उत्पाद सूचीबद्ध नहीं किया है।', noSellerOrders: 'अभी कोई नया ऑर्डर अनुरोध नहीं है।',
     newOrderNotification: 'नया ऑर्डर अनुरोध', orderedItems: 'ने ये उत्पाद माँगे हैं:',
-    viewOrderRequests: 'अनुरोध देखें',
+    viewOrderRequests: 'अनुरोध देखें', notifications: 'सूचनाएँ',
+    noNotifications: 'अभी कोई नई सूचना नहीं है।', reviewRequest: 'अनुरोध देखें',
     deleteListing: 'लिस्टिंग हटाएँ', deleteConfirm: 'यह लिस्टिंग हटाएँ? यह वापस नहीं होगी।',
     listingDeleted: 'लिस्टिंग हटा दी गई।', listingPublished: 'प्रकाशित', listingPending: 'अपलोड बाकी',
     orderRequestSent: 'कैश ऑन डिलीवरी ऑर्डर भेज दिया। विक्रेता आपके अनुरोध की पुष्टि करेगा।',
@@ -481,6 +513,7 @@ const copy = {
     darkMode: 'डार्क मोड', lightMode: 'लाइट मोड', english: 'English', hindi: 'हिंदी',
     developerPageTitle: 'डेवलपर', developerIntro: 'Artrekha बनाने वाली टीम।',
     notProvided: 'जानकारी उपलब्ध नहीं', homeTab: 'होम', myOrdersTab: 'मेरे ऑर्डर',
+    sellerRole: 'विक्रेता अकाउंट', buyerRole: 'खरीदार अकाउंट', adminRole: 'एडमिन', accountOverview: 'अकाउंट की जानकारी',
     moreOptions: 'और विकल्प', mobileNavigation: 'मुख्य नेविगेशन',
     emailAppNotice: 'ईमेल ऐप में संदेश जाँचें और वहाँ से भेजें।',
     helpSubject: 'Artrekha सहायता अनुरोध',
@@ -550,6 +583,7 @@ function Icon({ name, size = 20 }) {
     orders: <><path d="M7 3h10l3 3v15H4V3h3Z" /><path d="M8 11h8M8 15h8M8 7h3" /></>,
     user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
     close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
     star: <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />,
     heart: <path d="M20.8 8.6c0 4.5-8.8 10-8.8 10s-8.8-5.5-8.8-10a4.6 4.6 0 0 1 8.8-1.8 4.6 4.6 0 0 1 8.8 1.8Z" />,
     shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
@@ -581,6 +615,7 @@ function App() {
   }))
   const [toast, setToast] = useState('')
   const [moreMenu, setMoreMenu] = useState(false)
+  const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
   const [redirectAfterAuth, setRedirectAfterAuth] = useState('')
   const [draft, setDraft] = useState({ name: '', category: 'artworks', itemType: 'physical', price: '', description: '' })
   const [previewFile, setPreviewFile] = useState(null)
@@ -593,13 +628,17 @@ function App() {
   const [checkoutLocationBusy, setCheckoutLocationBusy] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [checkoutConfirmation, setCheckoutConfirmation] = useState(null)
-  const [dashboardData, setDashboardData] = useState({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [] })
+  const [dashboardData, setDashboardData] = useState({
+    profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
+    adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [],
+  })
   const [profileData, setProfileData] = useState(null)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [notificationOrders, setNotificationOrders] = useState({ sellerOrders: [], buyerOrders: [] })
   const [siteNotification, setSiteNotification] = useState(null)
   const [dashboardView, setDashboardView] = useState('overview')
+  const [sellerOrderFilter, setSellerOrderFilter] = useState('requests')
   const [dashboardLoading, setDashboardLoading] = useState(false)
   const [dashboardError, setDashboardError] = useState('')
   const [dashboardNotice, setDashboardNotice] = useState('')
@@ -709,15 +748,36 @@ function App() {
     async function loadDashboard() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
-      const [profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems] = await Promise.all([
-        fetchCurrentProfile(authUser.id, token),
+      const profile = await fetchCurrentProfile(authUser.id, token)
+      if (profile?.role === 'admin') {
+        const [adminProducts, adminOrders, adminOrderItems, adminProfiles, buyerOrders] = await Promise.all([
+          fetchAdminProducts(token),
+          fetchAdminOrders(token),
+          fetchAdminOrderItems(token),
+          fetchAdminProfiles(token),
+          fetchBuyerOrders(authUser.id, token),
+        ])
+        const buyerItems = await fetchBuyerOrderItems(token, buyerOrders.map((order) => order.id))
+        if (active) {
+          setDashboardData({
+            profile, listings: [], sellerOrders: [], sellerItems: [], buyerOrders, buyerItems, tracking: [],
+            adminProducts, adminOrders, adminOrderItems, adminProfiles,
+          })
+          setDashboardView('admin')
+        }
+        return
+      }
+      const [listings, sellerOrders, sellerItems, buyerOrders] = await Promise.all([
         fetchSellerProducts(authUser.id, token),
         fetchSellerOrders(token),
         fetchSellerOrderItems(token),
-        fetchBuyerOrders(token),
-        fetchBuyerOrderItems(token),
+        fetchBuyerOrders(authUser.id, token),
       ])
-      if (active) setDashboardData({ profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, tracking: [] })
+      const buyerItems = await fetchBuyerOrderItems(token, buyerOrders.map((order) => order.id))
+      if (active) setDashboardData({
+        profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, tracking: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [],
+      })
     }
 
     loadDashboard()
@@ -738,6 +798,7 @@ function App() {
       orderStatusSnapshot.current = null
       setNotificationOrders({ sellerOrders: [], buyerOrders: [] })
       setSiteNotification(null)
+      setNotificationPanelOpen(false)
       return undefined
     }
 
@@ -753,7 +814,7 @@ function App() {
         if (!token) throw new Error(t.authTryAgain)
         const [sellerOrders, buyerOrders] = await Promise.all([
           fetchSellerOrders(token),
-          fetchBuyerOrders(token),
+          fetchBuyerOrders(authUser.id, token),
         ])
         if (!active) return
 
@@ -933,7 +994,7 @@ function App() {
   }, [authUser])
 
   useEffect(() => {
-    if (page !== 'profile' || !authUser || !supabaseConfigured) return undefined
+    if (!authUser || !supabaseConfigured) return undefined
     let active = true
     setProfileData(null)
     setProfileLoading(true)
@@ -947,7 +1008,7 @@ function App() {
       .catch((error) => { if (active) setProfileError(error.message || t.authTryAgain) })
       .finally(() => { if (active) setProfileLoading(false) })
     return () => { active = false }
-  }, [page, authUser])
+  }, [authUser])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -1100,12 +1161,18 @@ function App() {
     try {
       await signOut()
       setAuthUser(null)
-      setDashboardData({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [] })
+      setDashboardData({
+        profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [],
+      })
       setDashboardRefresh(0)
       setDashboardNotice('')
       setDashboardError('')
       setNotificationOrders({ sellerOrders: [], buyerOrders: [] })
       setSiteNotification(null)
+      setNotificationPanelOpen(false)
+      setProfileData(null)
+      setProfileError('')
       setTrackingExpandedOrderIds({})
       setListingSuccess(false)
       setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null, locationAccuracy: null })
@@ -1239,6 +1306,26 @@ function App() {
     }
   }
 
+  async function setAdminListingStatus(productId, status) {
+    setDashboardAction(productId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await updateAdminProductStatus(productId, status, token)
+      setDashboardData((current) => ({
+        ...current,
+        adminProducts: current.adminProducts.map((product) => product.id === productId ? { ...product, status } : product),
+      }))
+      setDashboardNotice(status === 'approved' ? t.adminProductApproved : t.adminProductRejected)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
   async function cancelBuyerOrder(orderId) {
     if (!window.confirm(t.cancelOrderConfirm)) return
     setDashboardAction(orderId)
@@ -1301,6 +1388,7 @@ function App() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
       await respondToSellerOrder(orderId, accept, token)
+      setNotificationPanelOpen(false)
       setDashboardNotice(accept ? t.orderAccepted : t.orderRejected)
       setSiteNotification((current) => {
         if (current?.orderId !== orderId) return current
@@ -1309,6 +1397,7 @@ function App() {
       })
       setDashboardRefresh((current) => current + 1)
       if (accept) {
+        setSellerOrderFilter('accepted')
         navigate('dashboard')
         navigateDashboardView('incoming-orders')
       }
@@ -1463,6 +1552,11 @@ function App() {
   }
 
   function Header() {
+    const pendingSellerRequests = notificationOrders.sellerOrders.filter((order) => order.order_status === 'pending')
+    const notificationCount = pendingSellerRequests.length
+      + (siteNotification && siteNotification.type !== 'new_seller_order' ? 1 : 0)
+      + (siteNotification?.type === 'new_seller_order' && pendingSellerRequests.length === 0 ? 1 : 0)
+    const isAdmin = profileData?.role === 'admin' || dashboardData.profile?.role === 'admin'
     const alertOrder = siteNotification
       ? [...notificationOrders.sellerOrders, ...notificationOrders.buyerOrders].find((order) => order.id === siteNotification.orderId)
       : null
@@ -1488,8 +1582,16 @@ function App() {
         || siteNotification?.type === 'buyer_cancelled'
         || siteNotification?.type === 'buyer_completed'
       setSiteNotification(null)
+      setNotificationPanelOpen(false)
+      setSellerOrderFilter(siteNotification?.type === 'new_seller_order' ? 'requests' : 'accepted')
       navigate('dashboard')
-      navigateDashboardView(sellerAlert ? 'incoming-orders' : 'buyer-orders')
+      navigateDashboardView(sellerAlert ? 'incoming-orders' : isAdmin ? 'admin' : 'buyer-orders')
+    }
+    const openOrderRequests = () => {
+      setNotificationPanelOpen(false)
+      setSellerOrderFilter('requests')
+      navigate('dashboard')
+      navigateDashboardView(isAdmin ? 'admin' : 'incoming-orders')
     }
 
     return (
@@ -1528,6 +1630,51 @@ function App() {
             <button type="button" className={page === 'sell' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('sell')}>{t.navSell}</button>
           </nav>
           <div className="header-actions">
+            {authUser && (
+              <div className="header-notification-wrap">
+                <button
+                  className="icon-button notification-button"
+                  type="button"
+                  aria-label={`${t.notifications}${notificationCount ? `, ${notificationCount}` : ''}`}
+                  aria-expanded={notificationPanelOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => setNotificationPanelOpen((current) => !current)}
+                >
+                  <Icon name="bell" size={19} />
+                  {notificationCount > 0 && <span className="notification-count">{notificationCount > 99 ? '99+' : notificationCount}</span>}
+                </button>
+                {notificationPanelOpen && (
+                  <section className="notification-popover" role="dialog" aria-label={t.notifications}>
+                    <div className="notification-popover-heading">
+                      <strong>{t.notifications}</strong>
+                      <button className="icon-button" type="button" aria-label={t.close} onClick={() => setNotificationPanelOpen(false)}><Icon name="close" size={16} /></button>
+                    </div>
+                    {pendingSellerRequests.length > 0 ? (
+                      <div className="notification-popover-list">
+                        {pendingSellerRequests.slice(0, 5).map((order) => (
+                          <article className="notification-popover-item" key={order.id}>
+                            <span className="notification-item-dot" />
+                            <div className="notification-item-copy">
+                              <strong>{t.newOrderNotification}</strong>
+                              <span>{order.shipping_name} · {money(Number(order.total_amount))}</span>
+                              <small>{t.orderId}: {order.id}</small>
+                            </div>
+                            <button className="notification-review-button" type="button" onClick={openOrderRequests}>{t.reviewRequest}</button>
+                          </article>
+                        ))}
+                      </div>
+                    ) : siteNotification ? (
+                      <button className="notification-popover-status" type="button" onClick={openAlertOrder}>
+                        <strong>{alertMessage}</strong>
+                        <span>{alertOrder ? `${alertOrder.shipping_name} · ${money(Number(alertOrder.total_amount))}` : `${t.orderId}: ${siteNotification.orderId}`}</span>
+                        <small>{t.viewOrder}</small>
+                      </button>
+                    ) : <p className="notification-empty">{t.noNotifications}</p>}
+                    <button className="notification-popover-footer" type="button" onClick={openOrderRequests}>{isAdmin ? t.adminDashboard : t.viewOrderRequests}<Icon name="arrow" size={15} /></button>
+                  </section>
+                )}
+              </div>
+            )}
             <button className="header-cart" type="button" onClick={() => navigate('cart')} aria-label={`${t.cart}${cartCount ? `, ${cartCount} items` : ''}`}>
               <Icon name="cart" size={18} /><span>{t.cart}</span>{cartCount > 0 && <span className="cart-count">{cartCount}</span>}
             </button>
@@ -1606,6 +1753,10 @@ function App() {
             <span className="eyebrow"><span className="eyebrow-dot" /> {t.hindiTagline}</span>
             <h1>{t.intro}</h1>
             <p>{t.introText}</p>
+            <div className="hero-actions">
+              <button className="button-primary" type="button" onClick={() => { setCategory('all'); navigate('market') }}>{t.browse}<Icon name="arrow" size={17} /></button>
+              <button className="hero-secondary-action" type="button" onClick={() => navigate('sell')}>{t.startSelling}<Icon name="arrow" size={16} /></button>
+            </div>
             <div className="hero-tagline"><span className="hero-tagline-rule" />{t.tagline}</div>
           </div>
           <div className="hero-photo-wrap">
@@ -1613,6 +1764,11 @@ function App() {
             <div className="hero-note"><span className="hero-note-star">✳</span><span>Made with<br />a little heart.</span></div>
             <div className="hero-photo-caption"><span className="caption-dot" />GOOD THINGS, MADE BY STUDENTS</div>
           </div>
+        </section>
+        <section className="home-value-strip" aria-label={t.marketplace}>
+          <div><span className="home-value-icon"><Icon name="sparkle" size={17} /></span><span>{t.madeByStudents}</span></div>
+          <div><span className="home-value-icon"><Icon name="heart" size={17} /></span><span>{t.thoughtfullyFound}</span></div>
+          <div><span className="home-value-icon"><Icon name="bag" size={17} /></span><span>{t.cashOnDeliveryOrders}</span></div>
         </section>
         <section className="home-actions" aria-label="Explore Artrekha">
           <button type="button" className="action-card action-buy" onClick={() => { setCategory('all'); navigate('market') }}>
@@ -1856,7 +2012,17 @@ function App() {
   }
 
   function DashboardPage() {
+    const acceptedSellerStatuses = ['confirmed', 'processing', 'shipped', 'delivered', 'completed']
     const pendingSellerOrders = dashboardData.sellerOrders.filter((order) => order.order_status === 'pending')
+    const acceptedSellerOrders = dashboardData.sellerOrders.filter((order) => acceptedSellerStatuses.includes(order.order_status))
+    const sellerOrdersForView = dashboardData.sellerOrders.filter((order) => sellerOrderFilter === 'all'
+      || (sellerOrderFilter === 'accepted' ? acceptedSellerStatuses.includes(order.order_status) : order.order_status === 'pending'))
+    const isAdmin = dashboardData.profile?.role === 'admin'
+    const pendingAdminProducts = dashboardData.adminProducts.filter((product) => product.status === 'pending')
+    const formatAdminDate = (value) => {
+      const date = new Date(value)
+      return Number.isNaN(date.getTime()) ? t.notProvided : date.toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')
+    }
     const statusLabel = (status) => status === 'confirmed'
       ? t.requestConfirmed
       : status === 'cancelled_by_buyer'
@@ -1873,17 +2039,21 @@ function App() {
 
     return (
       <main className="page-main inner-page dashboard-page">
-        {dashboardView !== 'overview' && <button className="back-link" type="button" onClick={() => navigateDashboardView('overview')}><Icon name="back" size={16} /> {t.dashboard}</button>}
         <div className="page-intro-row">
           <div>
             <span className="eyebrow muted-eyebrow">{t.welcome}</span>
-            <h1>{dashboardView === 'overview'
+            <h1>{dashboardView === 'admin'
+              ? t.adminDashboard
+              : dashboardView === 'overview'
               ? (authUser ? `${t.dashboard}, ${authUser.user_metadata?.full_name || authUser.email}` : t.dashboard)
               : dashboardView === 'listings' ? t.myListings : dashboardView === 'incoming-orders' ? t.incomingOrders : t.buyerOrders}</h1>
-            <p>{authUser ? `${t.signedInAs} ${authUser.email}` : t.accountRequired}</p>
+            <p>{dashboardView === 'overview' || dashboardView === 'admin' ? t.dashboardIntro : authUser ? `${t.signedInAs} ${authUser.email}` : t.accountRequired}</p>
           </div>
           {authUser
-            ? <button className="button-secondary" type="button" onClick={handleSignOut}>{t.signOut}</button>
+            ? <div className="dashboard-header-actions">
+              {dashboardView === 'overview' && <button className="button-primary" type="button" onClick={() => { setListingSuccess(false); setListingError(''); navigate('listing') }}>{t.startListing}<Icon name="arrow" size={16} /></button>}
+              <button className="button-secondary" type="button" onClick={handleSignOut}>{t.signOut}</button>
+            </div>
             : <button className="button-primary" type="button" onClick={() => openAuth('login')}>{t.signIn} <Icon name="arrow" size={17} /></button>}
         </div>
         {dashboardNotice && <p className="auth-feedback dashboard-notice" role="status">{dashboardNotice}</p>}
@@ -1891,18 +2061,110 @@ function App() {
         {dashboardLoading && <div className="catalog-loading">{t.dashboardLoading}</div>}
         {authUser && !dashboardLoading && (
           <>
-            {dashboardView === 'overview' && (
-              <nav className="dashboard-navigation-grid" aria-label={t.dashboard}>
-                <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('listings')}>
-                  <span>{t.myListings}</span><strong>{dashboardData.listings.length}</strong><small>{t.openSection} <Icon name="arrow" size={15} /></small>
-                </button>
-                <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('incoming-orders')}>
-                  <span>{t.incomingOrders}</span><strong>{pendingSellerOrders.length}</strong><small>{t.openSection} <Icon name="arrow" size={15} /></small>
-                </button>
-                <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('buyer-orders')}>
-                  <span>{t.buyerOrders}</span><strong>{dashboardData.buyerOrders.length}</strong><small>{t.openSection} <Icon name="arrow" size={15} /></small>
+            {isAdmin ? (
+              <nav className="dashboard-tabs is-admin" aria-label={t.dashboard}>
+                <button className={dashboardView === 'admin' ? 'dashboard-tab is-active' : 'dashboard-tab'} type="button" aria-current={dashboardView === 'admin' ? 'page' : undefined} onClick={() => navigateDashboardView('admin')}>
+                  <Icon name="user" size={17} /><span>{t.adminDashboard}</span><b>{pendingAdminProducts.length}</b>
                 </button>
               </nav>
+            ) : (
+              <nav className="dashboard-tabs" aria-label={t.dashboard}>
+                <button className={dashboardView === 'listings' ? 'dashboard-tab is-active' : 'dashboard-tab'} type="button" aria-current={dashboardView === 'listings' ? 'page' : undefined} onClick={() => navigateDashboardView('listings')}>
+                  <Icon name="sparkle" size={17} /><span>{t.myListings}</span><b>{dashboardData.listings.length}</b>
+                </button>
+                <button className={dashboardView === 'incoming-orders' ? 'dashboard-tab is-active' : 'dashboard-tab'} type="button" aria-current={dashboardView === 'incoming-orders' ? 'page' : undefined} onClick={() => navigateDashboardView('incoming-orders')}>
+                  <Icon name="bell" size={17} /><span>{t.incomingOrders}</span><b>{pendingSellerOrders.length}</b>
+                </button>
+                <button className={dashboardView === 'buyer-orders' ? 'dashboard-tab is-active' : 'dashboard-tab'} type="button" aria-current={dashboardView === 'buyer-orders' ? 'page' : undefined} onClick={() => navigateDashboardView('buyer-orders')}>
+                  <Icon name="orders" size={17} /><span>{t.buyerOrders}</span><b>{dashboardData.buyerOrders.length}</b>
+                </button>
+              </nav>
+            )}
+            {dashboardView === 'overview' && (
+              <section className="dashboard-overview-panel">
+                <div className="dashboard-overview-copy">
+                  <span className="eyebrow muted-eyebrow">{t.accountOverview}</span>
+                  <h2>{authUser.user_metadata?.full_name || authUser.email}</h2>
+                  <p>{t.dashboardIntro}</p>
+                  <button className="dashboard-overview-link" type="button" onClick={() => { setSellerOrderFilter('requests'); navigateDashboardView('incoming-orders') }}>{t.viewOrderRequests}<Icon name="arrow" size={16} /></button>
+                </div>
+                <div className="dashboard-overview-stats">
+                  <button type="button" onClick={() => navigateDashboardView('listings')}><span>{t.myListings}</span><strong>{dashboardData.listings.length}</strong></button>
+                  <button type="button" onClick={() => navigateDashboardView('incoming-orders')}><span>{t.incomingOrders}</span><strong>{pendingSellerOrders.length}</strong></button>
+                  <button type="button" onClick={() => navigateDashboardView('buyer-orders')}><span>{t.buyerOrders}</span><strong>{dashboardData.buyerOrders.length}</strong></button>
+                </div>
+              </section>
+            )}
+            {dashboardView === 'admin' && isAdmin && (
+              <div className="admin-dashboard">
+                <section className="admin-metric-grid" aria-label={t.adminDashboard}>
+                  <article><span>{t.totalAccounts}</span><strong>{dashboardData.adminProfiles.length}</strong><Icon name="user" size={19} /></article>
+                  <article><span>{t.totalListings}</span><strong>{dashboardData.adminProducts.length}</strong><Icon name="sparkle" size={19} /></article>
+                  <article><span>{t.pendingReview}</span><strong>{pendingAdminProducts.length}</strong><Icon name="bell" size={19} /></article>
+                  <article><span>{t.totalOrders}</span><strong>{dashboardData.adminOrders.length}</strong><Icon name="orders" size={19} /></article>
+                </section>
+                <section className="admin-panel">
+                  <div className="dashboard-section-heading"><h2>{t.adminProducts}</h2><span>{pendingAdminProducts.length}</span></div>
+                  {pendingAdminProducts.length === 0
+                    ? <p className="dashboard-section-empty">{t.noPendingListings}</p>
+                    : <div className="admin-listing-grid">
+                      {pendingAdminProducts.map((product) => {
+                        const seller = dashboardData.adminProfiles.find((profile) => profile.id === product.seller_id)
+                        return (
+                          <article className="admin-listing-card" key={product.id}>
+                            {product.preview_url ? <img src={product.preview_url} alt="" /> : <div className="admin-listing-placeholder"><Icon name="sparkle" size={24} /></div>}
+                            <div className="admin-listing-copy">
+                              <span className="dashboard-status">{t.pendingReview}</span>
+                              <h3>{product.name}</h3>
+                              <p>{t[product.category] || product.category} · {product.item_type === 'digital' ? t.digital : t.physical}</p>
+                              <p className="admin-listing-description">{product.description}</p>
+                              <strong>{money(Number(product.price))}</strong>
+                              <small>{seller?.full_name || t.notProvided} · {seller?.mobile_number || t.notProvided}</small>
+                            </div>
+                            <div className="admin-listing-actions">
+                              <button className="button-primary" type="button" disabled={dashboardAction === product.id} onClick={() => setAdminListingStatus(product.id, 'approved')}>{dashboardAction === product.id ? '…' : t.approveListing}</button>
+                              <button className="button-secondary" type="button" disabled={dashboardAction === product.id} onClick={() => setAdminListingStatus(product.id, 'rejected')}>{t.rejectListing}</button>
+                            </div>
+                          </article>
+                        )
+                      })}
+                    </div>}
+                </section>
+                <section className="admin-panel">
+                  <div className="dashboard-section-heading"><h2>{t.adminOrders}</h2><span>{dashboardData.adminOrders.length}</span></div>
+                  {dashboardData.adminOrders.length === 0
+                    ? <p className="dashboard-section-empty">{t.noAdminOrders}</p>
+                    : <div className="admin-order-list">
+                      {dashboardData.adminOrders.slice(0, 20).map((order) => {
+                        const buyer = dashboardData.adminProfiles.find((profile) => profile.id === order.buyer_id)
+                        const seller = dashboardData.adminProfiles.find((profile) => profile.id === order.seller_id)
+                        const items = dashboardData.adminOrderItems.filter((item) => item.order_id === order.id)
+                        const address = [order.shipping_address, order.shipping_city, order.shipping_district, order.shipping_postal_code].filter(Boolean).join(', ')
+                        return (
+                          <article className="admin-order-card" key={order.id}>
+                            <div className="admin-order-heading"><div><span className="dashboard-status">{statusLabel(order.order_status)}</span><strong>{buyer?.full_name || order.shipping_name || t.notProvided}</strong></div><strong>{money(Number(order.total_amount))}</strong></div>
+                            <div className="admin-order-meta"><span>{t.orderId}: {order.id}</span><span>{formatAdminDate(order.created_at)}</span></div>
+                            <div className="admin-order-parties"><span>{t.buyerLabel}: {buyer?.full_name || order.shipping_name || t.notProvided} · {order.shipping_phone || t.notProvided}</span><span>{t.sellerRole}: {seller?.full_name || t.notProvided}</span></div>
+                            {address && <p className="admin-order-address">{address}</p>}
+                            <div className="admin-order-items">{items.map((item, index) => <span key={`${order.id}-${index}`}>{item.product_name} × {item.quantity}</span>)}</div>
+                          </article>
+                        )
+                      })}
+                    </div>}
+                </section>
+                <section className="admin-panel">
+                  <div className="dashboard-section-heading"><h2>{t.adminAccounts}</h2><span>{dashboardData.adminProfiles.length}</span></div>
+                  <div className="admin-account-list">
+                    {dashboardData.adminProfiles.slice(0, 20).map((profile) => (
+                      <article className="admin-account-row" key={profile.id}>
+                        <div className="admin-account-avatar"><Icon name="user" size={16} /></div>
+                        <div><strong>{profile.full_name || t.notProvided}</strong><span>{profile.mobile_number || t.notProvided}</span></div>
+                        <span className="dashboard-status">{profile.role === 'admin' ? t.adminRole : profile.role === 'seller' ? t.sellerRole : t.buyerRole}</span>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              </div>
             )}
             {dashboardView === 'listings' && <section className="dashboard-section">
               <div className="dashboard-section-heading">
@@ -1934,20 +2196,26 @@ function App() {
             {dashboardView === 'incoming-orders' && <section className="dashboard-section" id="incoming-orders">
               <div className="dashboard-section-heading">
                 <h2>{t.incomingOrders}</h2>
-                <span>{dashboardData.sellerOrders.filter((order) => order.order_status === 'pending').length}</span>
+                <span>{sellerOrdersForView.length}</span>
               </div>
-              {dashboardData.sellerOrders.length === 0
-                ? <p className="dashboard-section-empty">{t.noSellerOrders}</p>
+              <div className="seller-order-filters" role="group" aria-label={t.incomingOrders}>
+                <button className={sellerOrderFilter === 'requests' ? 'is-active' : ''} type="button" onClick={() => setSellerOrderFilter('requests')}>{t.newRequests}<b>{pendingSellerOrders.length}</b></button>
+                <button className={sellerOrderFilter === 'accepted' ? 'is-active' : ''} type="button" onClick={() => setSellerOrderFilter('accepted')}>{t.acceptedOrders}<b>{acceptedSellerOrders.length}</b></button>
+                <button className={sellerOrderFilter === 'all' ? 'is-active' : ''} type="button" onClick={() => setSellerOrderFilter('all')}>{t.allOrders}<b>{dashboardData.sellerOrders.length}</b></button>
+              </div>
+              {sellerOrdersForView.length === 0
+                ? <p className="dashboard-section-empty">{sellerOrderFilter === 'accepted' ? t.noAcceptedOrders : t.noSellerOrders}</p>
                 : <div className="dashboard-order-list">
-                  {dashboardData.sellerOrders.map((order) => {
+                  {sellerOrdersForView.map((order) => {
                     const items = dashboardData.sellerItems.filter((item) => item.order_id === order.id)
-                    const accepted = ['confirmed', 'processing', 'shipped', 'delivered', 'completed'].includes(order.order_status)
+                    const accepted = acceptedSellerStatuses.includes(order.order_status)
+                    const deliveryAddress = [order.shipping_address, order.shipping_city, order.shipping_district, order.shipping_postal_code].filter(Boolean).join(', ')
                     const canStartDelivery = ['confirmed', 'processing'].includes(order.order_status)
                       && order.assigned_driver_id !== authUser.id
                     const isSellerDelivery = order.assigned_driver_id === authUser.id
                     const canShareSellerLocation = isSellerDelivery && ['confirmed', 'processing', 'shipped'].includes(order.order_status)
                     return (
-                      <article className="dashboard-order-card" key={order.id}>
+                      <article className={`dashboard-order-card${accepted ? ' is-accepted' : ''}`} key={order.id}>
                         <div className="dashboard-order-heading">
                           <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{t.buyerLabel}: {order.shipping_name}</h3></div>
                           <strong>{money(Number(order.total_amount))}</strong>
@@ -1965,10 +2233,13 @@ function App() {
                         {accepted && (
                           <div className="dashboard-delivery">
                             <strong>{t.deliveryDetails}</strong>
-                            <span>{order.shipping_phone}</span>
-                            <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
-                            {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <span>{t.locationAccuracy}: ±{Math.round(order.shipping_location_accuracy)} m</span>}
-                            <strong>{t.cashOnDelivery}</strong>
+                            <div className="buyer-delivery-grid">
+                              <div><span>{t.buyerLabel}</span><strong>{order.shipping_name || t.notProvided}</strong></div>
+                              <div><span>{t.phone}</span>{order.shipping_phone ? <a href={`tel:${encodeURIComponent(order.shipping_phone)}`}>{order.shipping_phone}</a> : <strong>{t.notProvided}</strong>}</div>
+                              <div className="buyer-delivery-address"><span>{t.address}</span><strong>{deliveryAddress || t.notProvided}</strong></div>
+                              {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <div><span>{t.locationAccuracy}</span><strong>±{Math.round(order.shipping_location_accuracy)} m</strong></div>}
+                            </div>
+                            <span className="dashboard-payment-note">{t.cashOnDelivery}</span>
                             {isSellerDelivery && <span>{t.sellerDelivery}</span>}
                             {order.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(order.estimated_delivery_at)}</span>}
                             {order.delivery_status === 'in_transit' && <span>{t.trackingActive}</span>}
@@ -2212,6 +2483,16 @@ function App() {
   function ProfilePage() {
     const profileName = profileData?.full_name || authUser?.user_metadata?.full_name || t.notProvided
     const profilePhone = profileData?.mobile_number || authUser?.user_metadata?.mobile_number || t.notProvided
+    const profileRole = profileData?.role === 'seller'
+      ? t.sellerRole
+      : profileData?.role === 'admin'
+        ? t.adminRole
+        : profileData?.role === 'buyer' ? t.buyerRole : ''
+    const openProfileSection = (section) => {
+      if (section === 'incoming-orders') setSellerOrderFilter('requests')
+      navigate('dashboard')
+      navigateDashboardView(section)
+    }
     return (
       <main className="page-main inner-page profile-page">
         <div className="page-intro-row">
@@ -2228,16 +2509,37 @@ function App() {
             <button className="button-primary" type="button" onClick={() => openAuth('login')}>{t.signIn}</button>
           </div>
         ) : (
-          <section className="profile-card" aria-label={t.profileDetails}>
-            <div className="profile-avatar"><Icon name="user" size={30} /></div>
-            <div className="profile-details">
-              <div><span>{t.name}</span><strong>{profileName}</strong></div>
-              <div><span>{t.email}</span><strong>{authUser.email || t.notProvided}</strong></div>
-              <div><span>{t.phone}</span><strong>{profilePhone}</strong></div>
-            </div>
-            {profileLoading && <p className="profile-loading" role="status">{t.dashboardLoading}</p>}
-            {profileError && <p className="auth-feedback auth-failure" role="alert">{profileError}</p>}
-          </section>
+          <div className="profile-layout">
+            <section className="profile-hero-card" aria-label={t.accountOverview}>
+              <div className="profile-avatar"><Icon name="user" size={30} /></div>
+              <div className="profile-hero-copy">
+                {profileRole && <span className="profile-role-badge">{profileRole}</span>}
+                <h2>{profileName}</h2>
+                <p>{authUser.email || t.notProvided}</p>
+              </div>
+              <Icon name="sparkle" size={26} />
+            </section>
+            <section className="profile-details-card" aria-label={t.profileDetails}>
+              <div className="profile-section-heading"><span className="eyebrow muted-eyebrow">{t.accountOverview}</span><h2>{t.profileDetails}</h2></div>
+              <div className="profile-details-grid">
+                <div><span>{t.name}</span><strong>{profileName}</strong></div>
+                <div><span>{t.email}</span><strong>{authUser.email || t.notProvided}</strong></div>
+                <div><span>{t.phone}</span><strong>{profilePhone}</strong></div>
+              </div>
+              {profileLoading && <p className="profile-loading" role="status">{t.dashboardLoading}</p>}
+              {profileError && <p className="auth-feedback auth-failure" role="alert">{profileError}</p>}
+            </section>
+            <section className="profile-shortcuts" aria-label={t.dashboard}>
+              {profileData?.role === 'admin'
+                ? <button type="button" onClick={() => openProfileSection('admin')}><span className="profile-shortcut-icon"><Icon name="user" size={18} /></span><span>{t.adminDashboard}</span><Icon name="arrow" size={15} /></button>
+                : <>
+                  <button type="button" onClick={() => openProfileSection('listings')}><span className="profile-shortcut-icon"><Icon name="sparkle" size={18} /></span><span>{t.myListings}</span><Icon name="arrow" size={15} /></button>
+                  <button type="button" onClick={() => openProfileSection('incoming-orders')}><span className="profile-shortcut-icon"><Icon name="bell" size={18} /></span><span>{t.incomingOrders}</span><Icon name="arrow" size={15} /></button>
+                  <button type="button" onClick={() => openProfileSection('buyer-orders')}><span className="profile-shortcut-icon"><Icon name="orders" size={18} /></span><span>{t.buyerOrders}</span><Icon name="arrow" size={15} /></button>
+                </>}
+              <button type="button" onClick={() => { setListingSuccess(false); setListingError(''); navigate('listing') }}><span className="profile-shortcut-icon"><Icon name="bag" size={18} /></span><span>{t.addListing}</span><Icon name="arrow" size={15} /></button>
+            </section>
+          </div>
         )}
       </main>
     )

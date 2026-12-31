@@ -56,6 +56,48 @@ export async function fetchSellerProducts(sellerId, token) {
   return fetchAllRows(`products?${params}`, { token })
 }
 
+export async function fetchAdminProducts(token) {
+  const params = new URLSearchParams({
+    select: 'id,seller_id,category,name,description,item_type,price,preview_url,status,created_at',
+    order: 'created_at.desc',
+  })
+  return fetchAllRows(`products?${params}`, { token })
+}
+
+export async function fetchAdminProfiles(token) {
+  const params = new URLSearchParams({
+    select: 'id,full_name,mobile_number,role,created_at',
+    order: 'created_at.desc',
+  })
+  return fetchAllRows(`profiles?${params}`, { token })
+}
+
+export async function fetchAdminOrders(token) {
+  const params = new URLSearchParams({
+    select: 'id,buyer_id,seller_id,total_amount,order_status,payment_status,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,created_at',
+    order: 'created_at.desc',
+  })
+  return fetchAllRows(`orders?${params}`, { token })
+}
+
+export async function fetchAdminOrderItems(token) {
+  const params = new URLSearchParams({
+    select: 'order_id,product_name,quantity,unit_price',
+  })
+  return fetchAllRows(`order_items?${params}`, { token })
+}
+
+export async function updateAdminProductStatus(productId, status, token) {
+  const params = new URLSearchParams({ id: `eq.${productId}` })
+  const updated = await databaseRequest(`products?${params}`, {
+    method: 'PATCH',
+    token,
+    prefer: 'return=representation',
+    body: { status },
+  })
+  if (updated.length === 0) throw new Error('This listing could not be updated. Refresh the dashboard and try again.')
+}
+
 export async function deleteSellerProduct(productId, token) {
   const params = new URLSearchParams({ id: `eq.${productId}` })
   await databaseRequest(`products?${params}`, { method: 'DELETE', token, prefer: 'return=minimal' })
@@ -76,9 +118,10 @@ export async function fetchSellerOrderItems(token) {
   return databaseRequest(`seller_order_items?${params}`, { token })
 }
 
-export async function fetchBuyerOrders(token) {
+export async function fetchBuyerOrders(buyerId, token) {
   const params = new URLSearchParams({
     select: 'id,total_amount,order_status,payment_status,payment_method,shipping_name,shipping_phone,shipping_address,shipping_district,shipping_city,shipping_postal_code,shipping_latitude,shipping_longitude,shipping_location_accuracy,created_at',
+    buyer_id: `eq.${buyerId}`,
     order: 'created_at.desc',
   })
   return databaseRequest(`orders?${params}`, { token })
@@ -126,9 +169,11 @@ export async function fetchOrderTracking(token, orderIds = []) {
   return databaseRequest(`delivery_tracking?${params}`, { token })
 }
 
-export async function fetchBuyerOrderItems(token) {
+export async function fetchBuyerOrderItems(token, orderIds) {
+  if (orderIds.length === 0) return []
   const params = new URLSearchParams({
     select: 'order_id,product_name,quantity,unit_price',
+    order_id: `in.(${orderIds.join(',')})`,
   })
   return databaseRequest(`order_items?${params}`, { token })
 }
