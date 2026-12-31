@@ -7,12 +7,13 @@ Artrekha is a responsive student marketplace built with React and Vite. Supabase
 1. Create a Supabase project.
 2. In the SQL Editor, run `supabase/schema.sql`.
 3. In the SQL Editor, also run `supabase/delivery_tracking.sql`. For an existing installation, rerun the updated migration to add delivery tracking columns and enable order cancellation/deletion, seller-managed delivery, delivery completion confirmation, and route tracking; it refreshes the Supabase API schema cache.
-4. In **Authentication → URL Configuration**, set the Site URL to your local app URL (usually `http://localhost:5173`) and add that URL to the redirect allow list. Add your production URL before deploying.
-5. In **Authentication → Providers → Email**, enable email/password sign-up and email confirmations. Configure SMTP for reliable production email delivery.
-6. In **Authentication → Email Templates**, use a confirmation link that returns the token hash to this app:
+4. In the SQL Editor, run `supabase/account_admin_reviews.sql` after the schema and delivery migration. It adds admin account controls, marketplace bans, and verified-order ratings.
+5. In **Authentication → URL Configuration**, set the Site URL to your local app URL (usually `http://localhost:5173`) and add that URL to the redirect allow list. Add your production URL before deploying.
+6. In **Authentication → Providers → Email**, enable email/password sign-up and email confirmations. Configure SMTP for reliable production email delivery.
+7. In **Authentication → Email Templates**, use a confirmation link that returns the token hash to this app:
    - Confirm signup: `{{ .SiteURL }}/?token_hash={{ .TokenHash }}&type=signup`
    - Reset password: `{{ .SiteURL }}/?token_hash={{ .TokenHash }}&type=recovery`
-7. Copy the project URL and **anon/public** key into `.env.local`:
+8. Copy the project URL and **anon/public** key into `.env.local`:
 
    ```dotenv
    VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co
@@ -23,7 +24,7 @@ Artrekha is a responsive student marketplace built with React and Vite. Supabase
 
 There is no separate delivery-driver account or assignment. After accepting an order, the seller can see the buyer's delivery details and optional location, set an estimated delivery date, and start delivery from the seller dashboard. To share live progress, the seller must grant browser location permission and keep the site open during delivery. Location samples are sent on a best-effort five-second cadence; browser GPS may update less often.
 
-The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. The admin dashboard is available only to an authenticated account whose profile role is `admin`; database row-level security remains the authority for all admin data and actions. To promote a verified account, run this in the Supabase SQL Editor as the project owner:
+The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. The admin dashboard is available only to an authenticated account whose profile role is `admin`; database row-level security remains the authority for all admin data and actions. Admins can inspect account email/profile details and order/listing counts, change buyer/seller roles, and ban or unban marketplace access. Only seller accounts can create listings; existing listing owners are promoted to seller when the account-control migration runs. A banned account is signed out by the app and database writes are blocked; Supabase Auth credentials themselves are not deleted. Buyers can rate a seller once an order is marked complete. To promote a verified account, run this in the Supabase SQL Editor as the project owner:
 
 ```sql
 update public.profiles

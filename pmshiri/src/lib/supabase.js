@@ -65,11 +65,23 @@ export async function fetchAdminProducts(token) {
 }
 
 export async function fetchAdminProfiles(token) {
-  const params = new URLSearchParams({
-    select: 'id,full_name,mobile_number,role,created_at',
-    order: 'created_at.desc',
+  return fetchAllRows('rpc/admin_list_accounts', {
+    method: 'POST',
+    token,
+    body: {},
   })
-  return fetchAllRows(`profiles?${params}`, { token })
+}
+
+export async function updateAdminAccount(userId, role, isBanned, token) {
+  return databaseRequest('rpc/admin_update_account', {
+    method: 'POST',
+    token,
+    body: {
+      p_user_id: userId,
+      p_role: role,
+      p_is_banned: isBanned,
+    },
+  })
 }
 
 export async function fetchAdminOrders(token) {
@@ -153,7 +165,7 @@ export async function completeBuyerOrderRequest(orderId, token) {
 
 export async function fetchCurrentProfile(userId, token) {
   const params = new URLSearchParams({
-    select: 'id,role,full_name,mobile_number',
+    select: 'id,role,full_name,mobile_number,is_banned',
     id: `eq.${userId}`,
   })
   const [profile] = await databaseRequest(`profiles?${params}`, { token })
@@ -176,6 +188,23 @@ export async function fetchBuyerOrderItems(token, orderIds) {
     order_id: `in.(${orderIds.join(',')})`,
   })
   return databaseRequest(`order_items?${params}`, { token })
+}
+
+export async function fetchBuyerOrderReviews(token, orderIds) {
+  if (orderIds.length === 0) return []
+  const params = new URLSearchParams({
+    select: 'order_id,rating',
+    order_id: `in.(${orderIds.join(',')})`,
+  })
+  return databaseRequest(`order_reviews?${params}`, { token })
+}
+
+export async function submitBuyerOrderReview(orderId, rating, token) {
+  return databaseRequest('rpc/submit_order_review', {
+    method: 'POST',
+    token,
+    body: { p_order_id: orderId, p_rating: rating },
+  })
 }
 
 export async function createOrderRequests({ items, shipping }, token) {

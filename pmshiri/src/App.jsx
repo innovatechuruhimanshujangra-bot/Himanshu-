@@ -7,6 +7,7 @@ import {
   fetchAdminOrders,
   fetchAdminProducts,
   fetchAdminProfiles,
+  fetchBuyerOrderReviews,
   createPendingProduct,
   createOrderRequests,
   cancelBuyerOrderRequest,
@@ -29,6 +30,8 @@ import {
   supabaseConfigured,
   updatePassword,
   updateAdminProductStatus,
+  updateAdminAccount,
+  submitBuyerOrderReview,
   updateSellerLocation,
   startSellerDelivery,
   uploadListingAssets,
@@ -325,6 +328,14 @@ const copy = {
     rejectListing: 'Reject listing', adminProductApproved: 'Listing approved and published.',
     adminProductRejected: 'Listing rejected.', noPendingListings: 'No listings are waiting for review.',
     noAdminOrders: 'No orders have been placed yet.', roleColumn: 'Account type',
+    noAdminAccounts: 'No accounts found.',
+    accountCreated: 'Account created', lastActive: 'Last active', accountPurchases: 'Purchases',
+    accountSales: 'Sales', accountListings: 'Listings', makeSeller: 'Make seller', makeBuyer: 'Make buyer',
+    banAccount: 'Ban account', unbanAccount: 'Unban account', accountBannedStatus: 'Banned',
+    accountActiveStatus: 'Active', confirmBanAccount: 'Ban this account from using the marketplace?',
+    accountUpdated: 'Account updated.', accountBannedMessage: 'This account is banned from using the marketplace.',
+    ratePurchase: 'Rate your completed purchase', saveRating: 'Save rating', ratingSaved: 'Your rating was saved.',
+    stars: 'stars',
     rejectedStatus: 'Rejected', pendingStatus: 'Pending',
     myListings: 'My listings', incomingOrders: 'Incoming order requests', buyerOrders: 'My order requests', openSection: 'Open page',
     newRequests: 'New requests', acceptedOrders: 'Accepted orders', allOrders: 'All orders',
@@ -355,6 +366,7 @@ const copy = {
     sellTitle: 'Your work deserves to be seen.', sellText: 'Share your art, notes, and ideas with a community that appreciates the effort.',
     howItWorks: 'A little about selling', sellStep1: 'Tell us about your creation.', sellStep2: 'Add an image and publish your listing.', sellStep3: 'Get discovered by curious buyers.',
     startListing: 'Start a listing', sellerPending: 'Ready to sell',
+    sellerAccountRequired: 'An admin must make your account a seller account before you can create listings.',
     sellerInfo: 'Your listing appears in the marketplace after its required image and files upload.',
     listingName: 'Product name', listingCategory: 'Category', listingPrice: 'Price (₹)',
     listingDescription: 'Tell us about your product',
@@ -370,7 +382,7 @@ const copy = {
     darkMode: 'Dark mode', lightMode: 'Light mode', english: 'English', hindi: 'हिंदी',
     developerPageTitle: 'Developer', developerIntro: 'The people behind Artrekha.',
     notProvided: 'Not provided', homeTab: 'Home', myOrdersTab: 'My orders',
-    sellerRole: 'Seller account', buyerRole: 'Buyer account', adminRole: 'Administrator', accountOverview: 'Account overview',
+    sellerRole: 'Seller account', buyerRole: 'Buyer account', driverRole: 'Delivery account', adminRole: 'Administrator', accountOverview: 'Account overview',
     moreOptions: 'More options', mobileNavigation: 'Main navigation',
     emailAppNotice: 'Review the message in your email app and press Send there.',
     helpSubject: 'Artrekha support request',
@@ -468,6 +480,14 @@ const copy = {
     rejectListing: 'लिस्टिंग अस्वीकारें', adminProductApproved: 'लिस्टिंग स्वीकार कर प्रकाशित हुई।',
     adminProductRejected: 'लिस्टिंग अस्वीकार की गई।', noPendingListings: 'समीक्षा के लिए कोई लिस्टिंग बाकी नहीं।',
     noAdminOrders: 'अभी कोई ऑर्डर नहीं है।', roleColumn: 'अकाउंट प्रकार',
+    noAdminAccounts: 'कोई अकाउंट नहीं मिला।',
+    accountCreated: 'अकाउंट बनाया', lastActive: 'आखिरी सक्रियता', accountPurchases: 'खरीदारी',
+    accountSales: 'बिक्री', accountListings: 'लिस्टिंग', makeSeller: 'विक्रेता बनाएँ', makeBuyer: 'खरीदार बनाएँ',
+    banAccount: 'अकाउंट बैन करें', unbanAccount: 'अकाउंट अनबैन करें', accountBannedStatus: 'बैन',
+    accountActiveStatus: 'सक्रिय', confirmBanAccount: 'इस अकाउंट को मार्केटप्लेस इस्तेमाल करने से रोकें?',
+    accountUpdated: 'अकाउंट अपडेट हो गया।', accountBannedMessage: 'यह अकाउंट मार्केटप्लेस इस्तेमाल नहीं कर सकता।',
+    ratePurchase: 'पूरी हुई खरीदारी को रेट करें', saveRating: 'रेटिंग सेव करें', ratingSaved: 'आपकी रेटिंग सेव हो गई।',
+    stars: 'स्टार',
     rejectedStatus: 'अस्वीकृत', pendingStatus: 'बाकी',
     myListings: 'मेरी लिस्टिंग', incomingOrders: 'नए ऑर्डर अनुरोध', buyerOrders: 'मेरे ऑर्डर अनुरोध', openSection: 'पेज खोलें',
     newRequests: 'नए अनुरोध', acceptedOrders: 'स्वीकृत ऑर्डर', allOrders: 'सभी ऑर्डर',
@@ -498,6 +518,7 @@ const copy = {
     sellTitle: 'आपकी रचना सबको दिखनी चाहिए।', sellText: 'अपनी कला, नोट्स और विचार ऐसे लोगों से साझा करें जो आपकी मेहनत की कद्र करें।',
     howItWorks: 'बेचने के बारे में', sellStep1: 'अपनी रचना के बारे में बताएँ।', sellStep2: 'तस्वीर जोड़ें और सूची प्रकाशित करें।', sellStep3: 'जिज्ञासु खरीदारों तक पहुँचें।',
     startListing: 'सूची बनाएँ', sellerPending: 'बेचना शुरू करें',
+    sellerAccountRequired: 'लिस्टिंग बनाने से पहले एडमिन को आपका अकाउंट विक्रेता अकाउंट बनाना होगा।',
     sellerInfo: 'ज़रूरी तस्वीर और फ़ाइलें अपलोड होते ही आपकी लिस्टिंग मार्केटप्लेस पर दिखेगी।',
     listingName: 'उत्पाद का नाम', listingCategory: 'श्रेणी', listingPrice: 'कीमत (₹)',
     listingDescription: 'अपने उत्पाद के बारे में बताएँ',
@@ -513,7 +534,7 @@ const copy = {
     darkMode: 'डार्क मोड', lightMode: 'लाइट मोड', english: 'English', hindi: 'हिंदी',
     developerPageTitle: 'डेवलपर', developerIntro: 'Artrekha बनाने वाली टीम।',
     notProvided: 'जानकारी उपलब्ध नहीं', homeTab: 'होम', myOrdersTab: 'मेरे ऑर्डर',
-    sellerRole: 'विक्रेता अकाउंट', buyerRole: 'खरीदार अकाउंट', adminRole: 'एडमिन', accountOverview: 'अकाउंट की जानकारी',
+    sellerRole: 'विक्रेता अकाउंट', buyerRole: 'खरीदार अकाउंट', driverRole: 'डिलीवरी अकाउंट', adminRole: 'एडमिन', accountOverview: 'अकाउंट की जानकारी',
     moreOptions: 'और विकल्प', mobileNavigation: 'मुख्य नेविगेशन',
     emailAppNotice: 'ईमेल ऐप में संदेश जाँचें और वहाँ से भेजें।',
     helpSubject: 'Artrekha सहायता अनुरोध',
@@ -630,7 +651,7 @@ function App() {
   const [checkoutConfirmation, setCheckoutConfirmation] = useState(null)
   const [dashboardData, setDashboardData] = useState({
     profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
-    adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [],
+    adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [],
   })
   const [profileData, setProfileData] = useState(null)
   const [profileLoading, setProfileLoading] = useState(false)
@@ -644,6 +665,7 @@ function App() {
   const [dashboardNotice, setDashboardNotice] = useState('')
   const [dashboardRefresh, setDashboardRefresh] = useState(0)
   const [dashboardAction, setDashboardAction] = useState('')
+  const [ratingDrafts, setRatingDrafts] = useState({})
   const [deliveryDates, setDeliveryDates] = useState({})
   const [trackingOrderId, setTrackingOrderId] = useState('')
   const [trackingExpandedOrderIds, setTrackingExpandedOrderIds] = useState({})
@@ -656,6 +678,7 @@ function App() {
   const routeRequestTimes = useRef(new Map())
   const t = copy[language]
   const selectedProduct = marketProducts.find((product) => product.id === productId)
+  const isAccountBanned = Boolean(authUser && (profileData?.is_banned || dashboardData.profile?.is_banned))
   const expandedTrackingOrderIds = dashboardData.buyerOrders
     .filter((order) => trackingExpandedOrderIds[order.id] && ['confirmed', 'processing', 'shipped'].includes(order.order_status))
     .map((order) => order.id)
@@ -719,14 +742,14 @@ function App() {
             setAuthNotice(t.verifyDone)
           }
           const restored = await restoreSession()
-          if (active && restored) setAuthUser(restored.user)
+          if (active && restored) await activateAuthenticatedUser(restored.user)
           window.history.replaceState({}, document.title, window.location.pathname)
         })
         .catch((error) => { if (active) setAuthError(error.message || t.authTryAgain) })
         .finally(() => { if (active) setAuthBusy(false) })
     } else {
       restoreSession()
-        .then((restored) => { if (active && restored) setAuthUser(restored.user) })
+        .then(async (restored) => { if (active && restored) await activateAuthenticatedUser(restored.user) })
         .catch((error) => { if (active) setAuthError(error.message || t.authTryAgain) })
     }
 
@@ -757,11 +780,15 @@ function App() {
           fetchAdminProfiles(token),
           fetchBuyerOrders(authUser.id, token),
         ])
-        const buyerItems = await fetchBuyerOrderItems(token, buyerOrders.map((order) => order.id))
+        const buyerOrderIds = buyerOrders.map((order) => order.id)
+        const [buyerItems, buyerReviews] = await Promise.all([
+          fetchBuyerOrderItems(token, buyerOrderIds),
+          fetchBuyerOrderReviews(token, buyerOrderIds),
+        ])
         if (active) {
           setDashboardData({
             profile, listings: [], sellerOrders: [], sellerItems: [], buyerOrders, buyerItems, tracking: [],
-            adminProducts, adminOrders, adminOrderItems, adminProfiles,
+            adminProducts, adminOrders, adminOrderItems, adminProfiles, buyerReviews,
           })
           setDashboardView('admin')
         }
@@ -773,10 +800,14 @@ function App() {
         fetchSellerOrderItems(token),
         fetchBuyerOrders(authUser.id, token),
       ])
-      const buyerItems = await fetchBuyerOrderItems(token, buyerOrders.map((order) => order.id))
+      const buyerOrderIds = buyerOrders.map((order) => order.id)
+      const [buyerItems, buyerReviews] = await Promise.all([
+        fetchBuyerOrderItems(token, buyerOrderIds),
+        fetchBuyerOrderReviews(token, buyerOrderIds),
+      ])
       if (active) setDashboardData({
         profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, tracking: [],
-        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews,
       })
     }
 
@@ -1086,6 +1117,24 @@ function App() {
     navigate('auth')
   }
 
+  async function activateAuthenticatedUser(user) {
+    const token = await getAccessToken()
+    if (!token) throw new Error(t.authTryAgain)
+    const profile = await fetchCurrentProfile(user.id, token)
+    if (profile?.is_banned) {
+      await signOut()
+      setAuthUser(null)
+      setProfileData(null)
+      setAuthMode('login')
+      setAuthError(t.accountBannedMessage)
+      setPage('auth')
+      return false
+    }
+    setProfileData(profile)
+    setAuthUser(user)
+    return true
+  }
+
   async function submitAuth(event) {
     event.preventDefault()
     setAuthError('')
@@ -1125,7 +1174,8 @@ function App() {
       if (authMode === 'register') {
         const result = await registerWithEmail(authForm)
         if (result.access_token && result.user) {
-          setAuthUser(result.user)
+          const activated = await activateAuthenticatedUser(result.user)
+          if (!activated) return
           const nextPage = redirectAfterAuth || 'dashboard'
           setRedirectAfterAuth('')
           navigate(nextPage)
@@ -1135,7 +1185,8 @@ function App() {
         }
       } else if (authMode === 'login') {
         const result = await signInWithEmail(authForm)
-        setAuthUser(result.user)
+        const activated = await activateAuthenticatedUser(result.user)
+        if (!activated) return
         const nextPage = redirectAfterAuth || 'dashboard'
         setRedirectAfterAuth('')
         navigate(nextPage)
@@ -1163,7 +1214,7 @@ function App() {
       setAuthUser(null)
       setDashboardData({
         profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], tracking: [],
-        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [],
+        adminProducts: [], adminOrders: [], adminOrderItems: [], adminProfiles: [], buyerReviews: [],
       })
       setDashboardRefresh(0)
       setDashboardNotice('')
@@ -1319,6 +1370,47 @@ function App() {
         adminProducts: current.adminProducts.map((product) => product.id === productId ? { ...product, status } : product),
       }))
       setDashboardNotice(status === 'approved' ? t.adminProductApproved : t.adminProductRejected)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  async function updateManagedAccount(profile, role, isBanned) {
+    if (isBanned && !profile.is_banned && !window.confirm(t.confirmBanAccount)) return
+    setDashboardAction(profile.id)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await updateAdminAccount(profile.id, role, isBanned, token)
+      setDashboardData((current) => ({
+        ...current,
+        adminProfiles: current.adminProfiles.map((account) => account.id === profile.id
+          ? { ...account, role, is_banned: isBanned }
+          : account),
+      }))
+      setDashboardNotice(t.accountUpdated)
+    } catch (error) {
+      setDashboardError(error.message || t.authTryAgain)
+    } finally {
+      setDashboardAction('')
+    }
+  }
+
+  async function submitOrderRating(orderId, rating) {
+    setDashboardAction(orderId)
+    setDashboardError('')
+    setDashboardNotice('')
+    try {
+      const token = await getAccessToken()
+      if (!token) throw new Error(t.authTryAgain)
+      await submitBuyerOrderReview(orderId, rating, token)
+      setRatingDrafts((current) => ({ ...current, [orderId]: rating }))
+      setDashboardNotice(t.ratingSaved)
+      setDashboardRefresh((current) => current + 1)
     } catch (error) {
       setDashboardError(error.message || t.authTryAgain)
     } finally {
@@ -2020,6 +2112,7 @@ function App() {
     const isAdmin = dashboardData.profile?.role === 'admin'
     const pendingAdminProducts = dashboardData.adminProducts.filter((product) => product.status === 'pending')
     const formatAdminDate = (value) => {
+      if (!value) return t.notProvided
       const date = new Date(value)
       return Number.isNaN(date.getTime()) ? t.notProvided : date.toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')
     }
@@ -2154,15 +2247,51 @@ function App() {
                 </section>
                 <section className="admin-panel">
                   <div className="dashboard-section-heading"><h2>{t.adminAccounts}</h2><span>{dashboardData.adminProfiles.length}</span></div>
-                  <div className="admin-account-list">
-                    {dashboardData.adminProfiles.slice(0, 20).map((profile) => (
-                      <article className="admin-account-row" key={profile.id}>
-                        <div className="admin-account-avatar"><Icon name="user" size={16} /></div>
-                        <div><strong>{profile.full_name || t.notProvided}</strong><span>{profile.mobile_number || t.notProvided}</span></div>
-                        <span className="dashboard-status">{profile.role === 'admin' ? t.adminRole : profile.role === 'seller' ? t.sellerRole : t.buyerRole}</span>
-                      </article>
-                    ))}
-                  </div>
+                  {dashboardData.adminProfiles.length === 0
+                    ? <p className="dashboard-section-empty">{t.noAdminAccounts}</p>
+                    : <div className="admin-account-list">{dashboardData.adminProfiles.map((profile) => {
+                      const nextRole = profile.role === 'seller' ? 'buyer' : 'seller'
+                      const canChangeRole = ['buyer', 'seller'].includes(profile.role)
+                      return (
+                        <article className="admin-account-row" key={profile.id}>
+                          <div className="admin-account-avatar"><Icon name="user" size={16} /></div>
+                          <div className="admin-account-info">
+                            <strong>{profile.full_name || t.notProvided}</strong>
+                            <span>{profile.email || t.notProvided} · {profile.mobile_number || t.notProvided}</span>
+                            <span>{t.accountCreated}: {formatAdminDate(profile.auth_created_at)} · {t.lastActive}: {formatAdminDate(profile.last_sign_in_at)}</span>
+                            <span>{t.accountListings}: {profile.listing_count} · {t.accountPurchases}: {profile.purchase_count} · {t.accountSales}: {profile.sale_count}</span>
+                          </div>
+                          <div className="admin-account-controls">
+                            <span className={`dashboard-status${profile.is_banned ? ' is-banned' : ''}`}>
+                              {profile.role === 'admin' ? t.adminRole : profile.role === 'seller' ? t.sellerRole : profile.role === 'driver' ? t.driverRole : t.buyerRole}
+                              {' · '}{profile.is_banned ? t.accountBannedStatus : t.accountActiveStatus}
+                            </span>
+                            {profile.role !== 'admin' && (
+                              <>
+                                {canChangeRole && (
+                                  <button
+                                    className="button-secondary"
+                                    type="button"
+                                    disabled={dashboardAction === profile.id}
+                                    onClick={() => updateManagedAccount(profile, nextRole, profile.is_banned)}
+                                  >
+                                    {profile.role === 'seller' ? t.makeBuyer : t.makeSeller}
+                                  </button>
+                                )}
+                                <button
+                                  className="button-secondary"
+                                  type="button"
+                                  disabled={dashboardAction === profile.id}
+                                  onClick={() => updateManagedAccount(profile, profile.role, !profile.is_banned)}
+                                >
+                                  {profile.is_banned ? t.unbanAccount : t.banAccount}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </article>
+                      )
+                    })}</div>}
                 </section>
               </div>
             )}
@@ -2288,6 +2417,8 @@ function App() {
                 : <div className="dashboard-order-list">
                   {dashboardData.buyerOrders.map((order) => {
                     const items = dashboardData.buyerItems.filter((item) => item.order_id === order.id)
+                    const existingReview = dashboardData.buyerReviews.find((review) => review.order_id === order.id)
+                    const selectedRating = ratingDrafts[order.id] ?? existingReview?.rating ?? 0
                     const tracking = dashboardData.tracking.find((row) => row.order_id === order.id)
                     const hasSellerLocation = hasCoordinates(tracking?.latitude, tracking?.longitude)
                     const trackingVisible = Boolean(trackingExpandedOrderIds[order.id])
@@ -2322,6 +2453,37 @@ function App() {
                         <div className="dashboard-order-items">
                           {items.map((item, index) => <div className="dashboard-order-item" key={`${order.id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>{money(Number(item.unit_price) * item.quantity)}</strong></div>)}
                         </div>
+                        {order.order_status === 'completed' && (
+                          <section className="order-review" aria-label={t.ratePurchase}>
+                            <strong>{t.ratePurchase}</strong>
+                            <div className="order-review-stars" role="group" aria-label={t.ratePurchase}>
+                              {[1, 2, 3, 4, 5].map((rating) => (
+                                <button
+                                  className={rating <= selectedRating ? 'is-selected' : ''}
+                                  type="button"
+                                  key={rating}
+                                  aria-label={`${rating} ${t.stars}`}
+                                  aria-pressed={rating === selectedRating}
+                                  disabled={Boolean(existingReview) || dashboardAction === order.id}
+                                  onClick={() => setRatingDrafts((current) => ({ ...current, [order.id]: rating }))}
+                                >
+                                  <span aria-hidden="true">★</span>
+                                </button>
+                              ))}
+                            </div>
+                            {selectedRating > 0 && selectedRating !== existingReview?.rating && (
+                              <button
+                                className="button-secondary"
+                                type="button"
+                                disabled={dashboardAction === order.id}
+                                onClick={() => submitOrderRating(order.id, selectedRating)}
+                              >
+                                {dashboardAction === order.id ? '…' : t.saveRating}
+                              </button>
+                            )}
+                            {existingReview && <span className="order-review-saved">{t.ratingSaved}</span>}
+                          </section>
+                        )}
                         <div className="dashboard-delivery">
                           <strong>{t.cashOnDelivery}</strong>
                           {canTrackOrder && (
@@ -2431,6 +2593,10 @@ function App() {
           </div>
         ) : !authUser ? (
           <div className="listing-auth-required"><p>{t.accountRequired}</p><button className="button-primary" type="button" onClick={() => { setRedirectAfterAuth('listing'); openAuth('login') }}>{t.signIn} <Icon name="arrow" size={17} /></button></div>
+        ) : profileLoading ? (
+          <div className="catalog-loading">{t.dashboardLoading}</div>
+        ) : !['seller', 'admin'].includes(profileData?.role) ? (
+          <div className="listing-auth-required"><p>{t.sellerAccountRequired}</p><button className="button-secondary" type="button" onClick={() => navigate('profile')}>{t.profile}</button></div>
         ) : (
           <form className="listing-page-form" onSubmit={submitListing}>
             {!supabaseConfigured && <div className="auth-setup-banner" role="status">{t.authSetup}</div>}
@@ -2565,7 +2731,17 @@ function App() {
 
   // Keep the page DOM stable while controlled fields update so typing never loses focus.
   let content
-  if (page === 'market') content = MarketPage()
+  if (isAccountBanned) {
+    content = (
+      <main className="page-main inner-page account-banned-page">
+        <section>
+          <span className="eyebrow muted-eyebrow">{t.accountBannedStatus}</span>
+          <h1>{t.accountBannedMessage}</h1>
+          <button className="button-secondary" type="button" onClick={handleSignOut}>{t.signOut}</button>
+        </section>
+      </main>
+    )
+  } else if (page === 'market') content = MarketPage()
   else if (page === 'product') content = ProductPage()
   else if (page === 'cart') content = CartPage()
   else if (page === 'checkout') content = CheckoutPage()
@@ -2580,7 +2756,7 @@ function App() {
   else if (page === 'developer') content = InfoPage({ developer: true })
   else content = HomePage()
 
-  const hasBottomNavigation = bottomNavigationPages.includes(page)
+  const hasBottomNavigation = !isAccountBanned && bottomNavigationPages.includes(page)
   return <div className={`app-shell${hasBottomNavigation ? ' has-bottom-nav' : ''}`}><Header />{content}<Footer />{BottomNavigation()}{toast && <div className="toast-message" role="status"><span>✓</span>{toast}</div>}</div>
 }
 
