@@ -22,6 +22,8 @@ Artrekha is a responsive student marketplace built with React and Vite. Supabase
 
 The anon key is intended for browser use; never put a Supabase `service_role` key in a `VITE_` variable or ship it to the browser. Database access is restricted by the policies in the SQL schema. To create the first administrator, use the Supabase SQL Editor as the project owner and update that verified user's `profiles.role` to `admin`.
 
+The shopping cart is stored in this browser per signed-in account; one account's cart is not shown to another account.
+
 ## Development
 
 ```sh

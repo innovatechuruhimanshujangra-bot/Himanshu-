@@ -352,6 +352,14 @@ const readStored = (key, fallback) => {
     return fallback
   }
 }
+const readCart = (key) => {
+  try {
+    const items = JSON.parse(readStored(key, '[]'))
+    return Array.isArray(items) ? items : []
+  } catch {
+    return []
+  }
+}
 
 function Icon({ name, size = 20 }) {
   const paths = {
@@ -387,9 +395,11 @@ function App() {
   const [productId, setProductId] = useState(null)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('popular')
-  const [cart, setCart] = useState(() => {
-    try { return JSON.parse(readStored('minisells-cart', '[]')) } catch { return [] }
-  })
+  const cartKey = `minisells-cart:${authUser?.id || 'guest'}`
+  const [cartState, setCartState] = useState(() => ({
+    key: 'minisells-cart:guest',
+    items: readCart('minisells-cart:guest'),
+  }))
   const [toast, setToast] = useState('')
   const [mobileMenu, setMobileMenu] = useState(false)
   const [redirectAfterAuth, setRedirectAfterAuth] = useState('')
@@ -529,8 +539,17 @@ function App() {
   }, [language])
 
   useEffect(() => {
-    try { window.localStorage.setItem('minisells-cart', JSON.stringify(cart)) } catch { /* Storage is optional. */ }
-  }, [cart])
+    try { window.localStorage.removeItem('minisells-cart') } catch { /* Storage is optional. */ }
+  }, [])
+
+  useEffect(() => {
+    setCartState({ key: cartKey, items: readCart(cartKey) })
+  }, [cartKey])
+
+  useEffect(() => {
+    if (cartState.key !== cartKey) return
+    try { window.localStorage.setItem(cartKey, JSON.stringify(cartState.items)) } catch { /* Storage is optional. */ }
+  }, [cartKey, cartState])
 
   useEffect(() => {
     if (!toast) return undefined
@@ -551,6 +570,7 @@ function App() {
     return filtered.slice().sort((a, b) => b.popular - a.popular)
   }, [category, marketProducts, search, sort])
 
+  const cart = cartState.key === cartKey ? cartState.items : []
   const cartItems = cart.map(({ id, quantity }) => ({
     product: marketProducts.find((product) => product.id === id),
     quantity,
@@ -681,19 +701,28 @@ function App() {
   }
 
   function addToCart(product) {
-    setCart((current) => {
+    setCartState((state) => {
+      if (state.key !== cartKey) return state
+      const current = state.items
       const existing = current.find((item) => item.id === product.id)
-      return existing
+      const items = existing
         ? current.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
         : [...current, { id: product.id, quantity: 1 }]
+      return { key: cartKey, items }
     })
     setToast(t.toastAdded)
   }
 
   function updateQuantity(id, amount) {
-    setCart((current) => current
-      .map((item) => item.id === id ? { ...item, quantity: item.quantity + amount } : item)
-      .filter((item) => item.quantity > 0))
+    setCartState((state) => {
+      if (state.key !== cartKey) return state
+      return {
+        key: cartKey,
+        items: state.items
+          .map((item) => item.id === id ? { ...item, quantity: item.quantity + amount } : item)
+          .filter((item) => item.quantity > 0),
+      }
+    })
   }
 
   async function submitOrderRequest(event) {
@@ -719,7 +748,7 @@ function App() {
         shipping: checkoutForm,
       }, token)
       setCheckoutConfirmation(orderedProducts)
-      setCart([])
+      setCartState({ key: cartKey, items: [] })
       setDashboardNotice(t.orderRequestSent)
       setDashboardRefresh((current) => current + 1)
       navigate('checkout')
@@ -1031,7 +1060,7 @@ function App() {
         <button className="back-link" type="button" onClick={() => navigate('market')}><Icon name="back" size={16} /> {t.continueShopping}</button>
         <div className="page-intro-row cart-intro"><div><span className="eyebrow muted-eyebrow">{t.marketplace}</span><h1>{t.cartTitle} <span className="cart-title-count">({cartCount})</span></h1></div></div>
         {cartItems.length === 0 ? <div className="empty-cart"><span className="empty-cart-icon"><Icon name="bag" size={28} /></span><h2>{t.cartEmpty}</h2><p>{t.cartEmptyText}</p><button className="button-primary" type="button" onClick={() => navigate('market')}>{t.continueShopping} <Icon name="arrow" size={17} /></button></div> : (
-          <div className="cart-layout"><div className="cart-item-list">{cartItems.map(({ product, quantity }) => <article className="cart-item" key={product.id}><button className="cart-item-image" type="button" onClick={() => openProduct(product)}><img src={product.image} alt={product.imageAlt} /></button><div className="cart-item-info"><span>{language === 'hi' ? product.typeHi : product.type}</span><button type="button" className="cart-item-name" onClick={() => openProduct(product)}>{language === 'hi' ? product.nameHi : product.name}</button><strong>{money(product.price)}</strong><button className="remove-link" type="button" onClick={() => { setCart((current) => current.filter((item) => item.id !== product.id)); setToast(t.toastRemoved) }}>{t.remove}</button></div><div className="quantity-control"><button type="button" aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}>−</button><span>{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}>+</button></div><strong className="cart-line-total">{money(product.price * quantity)}</strong></article>)}</div><aside className="order-summary"><h2>{t.orderSummary}</h2><div className="summary-line"><span>{t.subtotal}</span><span>{money(subtotal)}</span></div><div className="summary-line"><span>{t.shipping}</span><span className="summary-muted">{t.shownAtCheckout}</span></div><div className="summary-divider" /><div className="summary-line summary-total"><strong>{t.total}</strong><strong>{money(subtotal)}</strong></div><button className="button-primary checkout-button" type="button" onClick={() => navigate('checkout')}>{t.checkout} <Icon name="arrow" size={17} /></button><p className="summary-safe"><Icon name="shield" size={15} />{t.secureNote}</p></aside></div>
+          <div className="cart-layout"><div className="cart-item-list">{cartItems.map(({ product, quantity }) => <article className="cart-item" key={product.id}><button className="cart-item-image" type="button" onClick={() => openProduct(product)}><img src={product.image} alt={product.imageAlt} /></button><div className="cart-item-info"><span>{language === 'hi' ? product.typeHi : product.type}</span><button type="button" className="cart-item-name" onClick={() => openProduct(product)}>{language === 'hi' ? product.nameHi : product.name}</button><strong>{money(product.price)}</strong><button className="remove-link" type="button" onClick={() => { setCartState((state) => state.key !== cartKey ? state : { key: cartKey, items: state.items.filter((item) => item.id !== product.id) }); setToast(t.toastRemoved) }}>{t.remove}</button></div><div className="quantity-control"><button type="button" aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}>−</button><span>{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}>+</button></div><strong className="cart-line-total">{money(product.price * quantity)}</strong></article>)}</div><aside className="order-summary"><h2>{t.orderSummary}</h2><div className="summary-line"><span>{t.subtotal}</span><span>{money(subtotal)}</span></div><div className="summary-line"><span>{t.shipping}</span><span className="summary-muted">{t.shownAtCheckout}</span></div><div className="summary-divider" /><div className="summary-line summary-total"><strong>{t.total}</strong><strong>{money(subtotal)}</strong></div><button className="button-primary checkout-button" type="button" onClick={() => navigate('checkout')}>{t.checkout} <Icon name="arrow" size={17} /></button><p className="summary-safe"><Icon name="shield" size={15} />{t.secureNote}</p></aside></div>
         )}
       </main>
     )
