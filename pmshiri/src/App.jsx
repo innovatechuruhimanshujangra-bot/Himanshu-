@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   acceptSessionFromUrl,
   assignDeliveryDriver,
   completeDriverDelivery,
   createPendingProduct,
   createOrderRequests,
-  deleteBuyerOrderRequest,
+  cancelBuyerOrderRequest,
   deleteSellerProduct,
   fetchBuyerOrderItems,
   fetchBuyerOrders,
@@ -168,24 +168,90 @@ function hasCoordinates(latitude, longitude) {
     && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
 }
 
-function getTrackingMapUrl(latitude, longitude, destinationLatitude, destinationLongitude) {
-  const driverLat = Number(latitude)
-  const driverLng = Number(longitude)
-  const destination = hasCoordinates(destinationLatitude, destinationLongitude)
-    ? [{ latitude: Number(destinationLatitude), longitude: Number(destinationLongitude) }]
-    : []
-  const points = [{ latitude: driverLat, longitude: driverLng }, ...destination]
-  const padding = 0.01
-  const minLatitude = Math.min(...points.map((point) => point.latitude)) - padding
-  const maxLatitude = Math.max(...points.map((point) => point.latitude)) + padding
-  const minLongitude = Math.min(...points.map((point) => point.longitude)) - padding
-  const maxLongitude = Math.max(...points.map((point) => point.longitude)) + padding
-  const bounds = [minLongitude, minLatitude, maxLongitude, maxLatitude].join(',')
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bounds)}&layer=mapnik&marker=${driverLat}%2C${driverLng}`
-}
-
 function getTrackingRouteUrl(driverLatitude, driverLongitude, destinationLatitude, destinationLongitude) {
   return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${driverLatitude}%2C${driverLongitude}%3B${destinationLatitude}%2C${destinationLongitude}`
+}
+
+async function fetchDrivingRoute(startLatitude, startLongitude, endLatitude, endLongitude) {
+  const coordinates = `${startLongitude},${startLatitude};${endLongitude},${endLatitude}`
+  const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`)
+  const result = await response.json()
+  if (!response.ok || result.code !== 'Ok' || !result.routes?.[0]?.geometry?.coordinates?.length) {
+    throw new Error('The driving route is temporarily unavailable.')
+  }
+  return result.routes[0]
+}
+
+function getRouteChart(coordinates, driverLatitude, driverLongitude) {
+  if (!coordinates?.length) return null
+  const longitudes = coordinates.map(([longitude]) => longitude)
+  const latitudes = coordinates.map(([, latitude]) => latitude)
+  const minLongitude = Math.min(...longitudes)
+  const maxLongitude = Math.max(...longitudes)
+  const minLatitude = Math.min(...latitudes)
+  const maxLatitude = Math.max(...latitudes)
+  const longitudeRange = Math.max(maxLongitude - minLongitude, 0.00001)
+  const latitudeRange = Math.max(maxLatitude - minLatitude, 0.00001)
+  const project = (longitude, latitude) => ({
+    x: 28 + ((longitude - minLongitude) / longitudeRange) * 944,
+    y: 272 - ((latitude - minLatitude) / latitudeRange) * 244,
+  })
+  const points = coordinates.map(([longitude, latitude]) => project(longitude, latitude))
+  const path = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
+  let totalDistance = 0
+  let distanceToDriver = 0
+  let nearestDistance = Infinity
+  let nearestIndex = 0
+  for (let index = 0; index < coordinates.length; index += 1) {
+    const [longitude, latitude] = coordinates[index]
+    const distance = haversineDistance(driverLatitude, driverLongitude, latitude, longitude)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearestIndex = index
+    }
+    if (index > 0) {
+      const [previousLongitude, previousLatitude] = coordinates[index - 1]
+      const segmentDistance = haversineDistance(previousLatitude, previousLongitude, latitude, longitude)
+      totalDistance += segmentDistance
+      if (index <= nearestIndex) distanceToDriver = totalDistance
+    }
+  }
+  const progress = totalDistance > 0 ? Math.min(1, Math.max(0, distanceToDriver / totalDistance)) : 0
+  const routeMarker = points[nearestIndex]
+  const destination = points[points.length - 1]
+  const start = points[0]
+  const checkpoints = [0.25, 0.5, 0.75].map((fraction) => points[Math.round((points.length - 1) * fraction)])
+  const progressPath = points.slice(0, nearestIndex + 1)
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
+  return { path, progressPath, routeMarker, destination, start, checkpoints, progress }
+}
+
+function haversineDistance(latitudeA, longitudeA, latitudeB, longitudeB) {
+  const radians = (degrees) => (degrees * Math.PI) / 180
+  const latitudeDifference = radians(latitudeB - latitudeA)
+  const longitudeDifference = radians(longitudeB - longitudeA)
+  const distance = Math.sin(latitudeDifference / 2) ** 2
+    + Math.cos(radians(latitudeA)) * Math.cos(radians(latitudeB)) * Math.sin(longitudeDifference / 2) ** 2
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(distance), Math.sqrt(1 - distance))
+}
+
+function getDaysUntilDelivery(value) {
+  if (!value) return null
+  const deliveryDate = new Date(`${String(value).slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(deliveryDate.getTime())) return null
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return Math.max(0, Math.ceil((deliveryDate.getTime() - today.getTime()) / 86_400_000))
+}
+
+function formatTravelDuration(seconds, language) {
+  const minutes = Math.max(1, Math.ceil(seconds / 60))
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  const hourLabel = language === 'hi' ? 'घंटे' : 'h'
+  const minuteLabel = language === 'hi' ? 'मिनट' : 'min'
+  if (hours === 0) return `${minutes} ${minuteLabel}`
+  return `${hours} ${hourLabel}${remainingMinutes ? ` ${remainingMinutes} ${minuteLabel}` : ''}`
 }
 
 const copy = {
@@ -219,9 +285,23 @@ const copy = {
     useLocation: 'Use my current location', locationOptional: 'Optional. Saved with your order, shared after acceptance, and displayed via OpenStreetMap.',
     locationAdded: 'Current location added', locationUnavailable: 'Location is unavailable. You can still enter your address manually.',
     locationPermissionDenied: 'Location permission was denied. You can still enter your address manually.',
-    locationAccuracy: 'GPS accuracy', orderId: 'Order ID', deleteOrder: 'Delete pending order',
-    deleteOrderConfirm: 'Delete this pending order? This cannot be undone.',
-    orderDeleted: 'Pending order deleted.', contactDetails: 'Delivery contact',
+    locationAccuracy: 'GPS accuracy', orderId: 'Order ID', contactDetails: 'Delivery contact',
+    trackOrder: 'Track this order', hideTracking: 'Hide tracking', cancelOrder: 'Cancel order',
+    viewOrder: 'View order',
+    cancelOrderConfirm: 'Cancel this order before it is dispatched?', orderCancelled: 'Your order was cancelled.',
+    cancelledByBuyer: 'Cancelled by buyer', buyerCancelledNotice: 'The buyer cancelled this order.',
+    orderAcceptedNotice: 'The seller accepted your order.', orderDeclinedNotice: 'The seller declined your order.',
+    orderShippedNotice: 'Your order is on the way.', deliveryRoute: 'Delivery route',
+    distanceRemaining: 'Approx. distance remaining', routeProgress: 'Route progress',
+    estimatedArrival: 'Approx. drive time', deliveryBy: 'Seller estimate',
+    deliveryIn: 'Expected in', arrivesToday: 'Expected today', routeStarted: 'Delivery started',
+    day: 'day', days: 'days',
+    routeMoving: 'On the way', routeHalfway: 'About halfway there', routeAlmostThere: 'Almost there',
+    waitingForRoute: 'Tracking will begin when the driver shares the first location.',
+    routeUnavailable: 'Road route is temporarily unavailable. Location updates will continue.',
+    routePrivacyNote: 'Opening live road directions sends the route endpoints to the public routing service.',
+    deliveryEstimatePending: 'The seller has not set an estimated delivery date yet.',
+    routeStartPoint: 'Driver start', routeEndPoint: 'Buyer destination',
     placeOrder: 'Place cash-on-delivery order', paymentPending: 'Cash on delivery',
     paymentInfo: 'Pay the seller when your order arrives. No online payment is collected.',
     backCart: 'Back to cart', dashboard: 'My dashboard', myOrders: 'My orders', purchases: 'My purchases',
@@ -326,9 +406,23 @@ const copy = {
     useLocation: 'मेरी मौजूदा लोकेशन इस्तेमाल करें', locationOptional: 'वैकल्पिक। लोकेशन ऑर्डर के साथ सेव होगी और स्वीकार होने के बाद विक्रेता/ड्राइवर तथा OpenStreetMap पर दिखेगी।',
     locationAdded: 'मौजूदा लोकेशन जोड़ दी गई', locationUnavailable: 'लोकेशन उपलब्ध नहीं है। आप पता खुद भर सकते हैं।',
     locationPermissionDenied: 'लोकेशन की अनुमति नहीं मिली। आप पता खुद भर सकते हैं।',
-    locationAccuracy: 'GPS की सटीकता', orderId: 'ऑर्डर आईडी', deleteOrder: 'लंबित ऑर्डर हटाएँ',
-    deleteOrderConfirm: 'क्या यह लंबित ऑर्डर हटाएँ? इसे वापस नहीं किया जा सकता।',
-    orderDeleted: 'लंबित ऑर्डर हटा दिया गया।', contactDetails: 'डिलीवरी संपर्क',
+    locationAccuracy: 'GPS की सटीकता', orderId: 'ऑर्डर आईडी', contactDetails: 'डिलीवरी संपर्क',
+    trackOrder: 'ऑर्डर ट्रैक करें', hideTracking: 'ट्रैकिंग छिपाएँ', cancelOrder: 'ऑर्डर रद्द करें',
+    viewOrder: 'ऑर्डर देखें',
+    cancelOrderConfirm: 'डिस्पैच होने से पहले यह ऑर्डर रद्द करें?', orderCancelled: 'आपका ऑर्डर रद्द कर दिया गया।',
+    cancelledByBuyer: 'खरीदार ने रद्द किया', buyerCancelledNotice: 'खरीदार ने यह ऑर्डर रद्द कर दिया।',
+    orderAcceptedNotice: 'विक्रेता ने आपका ऑर्डर स्वीकार किया।', orderDeclinedNotice: 'विक्रेता ने आपका ऑर्डर अस्वीकार किया।',
+    orderShippedNotice: 'आपका ऑर्डर रास्ते में है।', deliveryRoute: 'डिलीवरी का रास्ता',
+    distanceRemaining: 'लगभग बाकी दूरी', routeProgress: 'रास्ते की प्रगति',
+    estimatedArrival: 'अनुमानित यात्रा समय', deliveryBy: 'विक्रेता का अनुमान',
+    deliveryIn: 'अनुमानित समय', arrivesToday: 'आज पहुँचने की उम्मीद', routeStarted: 'डिलीवरी शुरू हुई',
+    day: 'दिन', days: 'दिन',
+    routeMoving: 'रास्ते में है', routeHalfway: 'लगभग आधा रास्ता पूरा', routeAlmostThere: 'लगभग पहुँच गया',
+    waitingForRoute: 'ड्राइवर की पहली लोकेशन साझा होने पर ट्रैकिंग शुरू होगी।',
+    routeUnavailable: 'सड़क का रास्ता अभी उपलब्ध नहीं है। लोकेशन अपडेट जारी रहेंगे।',
+    routePrivacyNote: 'लाइव सड़क रास्ता खोलने पर शुरुआती और अंतिम लोकेशन सार्वजनिक रूटिंग सेवा को भेजी जाती है।',
+    deliveryEstimatePending: 'विक्रेता ने अभी डिलीवरी की अनुमानित तारीख नहीं दी है।',
+    routeStartPoint: 'ड्राइवर की शुरुआत', routeEndPoint: 'खरीदार का पता',
     placeOrder: 'कैश ऑन डिलीवरी ऑर्डर करें', paymentPending: 'कैश ऑन डिलीवरी',
     paymentInfo: 'ऑर्डर पहुँचने पर विक्रेता को भुगतान करें। ऑनलाइन भुगतान नहीं लिया जाएगा।',
     backCart: 'कार्ट पर वापस जाएँ', dashboard: 'मेरा डैशबोर्ड', myOrders: 'मेरे ऑर्डर', purchases: 'मेरी खरीदारी',
@@ -478,6 +572,8 @@ function App() {
   const [checkoutError, setCheckoutError] = useState('')
   const [checkoutConfirmation, setCheckoutConfirmation] = useState(null)
   const [dashboardData, setDashboardData] = useState({ profile: null, listings: [], sellerOrders: [], sellerItems: [], buyerOrders: [], buyerItems: [], driverOrders: [], tracking: [] })
+  const [notificationOrders, setNotificationOrders] = useState({ sellerOrders: [], buyerOrders: [] })
+  const [siteNotification, setSiteNotification] = useState(null)
   const [dashboardView, setDashboardView] = useState('overview')
   const [dashboardLoading, setDashboardLoading] = useState(false)
   const [dashboardError, setDashboardError] = useState('')
@@ -486,12 +582,32 @@ function App() {
   const [dashboardAction, setDashboardAction] = useState('')
   const [driverAssignments, setDriverAssignments] = useState({})
   const [trackingOrderId, setTrackingOrderId] = useState('')
+  const [trackingExpandedOrderIds, setTrackingExpandedOrderIds] = useState({})
+  const [roadRoutes, setRoadRoutes] = useState({})
   const [helpMailLink, setHelpMailLink] = useState('')
   const [marketProducts, setMarketProducts] = useState(supabaseConfigured ? [] : products)
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState('')
+  const orderStatusSnapshot = useRef(null)
+  const routeRequestTimes = useRef(new Map())
   const t = copy[language]
   const selectedProduct = marketProducts.find((product) => product.id === productId)
+  const expandedTrackingOrderIds = dashboardData.buyerOrders
+    .filter((order) => trackingExpandedOrderIds[order.id] && ['confirmed', 'processing', 'shipped'].includes(order.order_status))
+    .map((order) => order.id)
+  const expandedTrackingKey = expandedTrackingOrderIds.join(',')
+  const expandedRouteTargetsKey = JSON.stringify(dashboardData.buyerOrders
+    .filter((order) => trackingExpandedOrderIds[order.id] && ['confirmed', 'processing', 'shipped'].includes(order.order_status))
+    .map((order) => {
+      const tracking = dashboardData.tracking.find((row) => row.order_id === order.id)
+      return {
+        orderId: order.id,
+        startLatitude: tracking?.started_latitude ?? tracking?.latitude ?? null,
+        startLongitude: tracking?.started_longitude ?? tracking?.longitude ?? null,
+        endLatitude: order.shipping_latitude,
+        endLongitude: order.shipping_longitude,
+      }
+    }))
 
   useEffect(() => {
     if (!supabaseConfigured || !['home', 'market', 'cart', 'checkout'].includes(page)) return undefined
@@ -568,7 +684,7 @@ function App() {
     async function loadDashboard() {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
-      const [profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, driverOrders, tracking] = await Promise.all([
+      const [profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, driverOrders] = await Promise.all([
         fetchCurrentProfile(authUser.id, token),
         fetchSellerProducts(authUser.id, token),
         fetchSellerOrders(token),
@@ -576,8 +692,10 @@ function App() {
         fetchBuyerOrders(token),
         fetchBuyerOrderItems(token),
         fetchDriverOrders(authUser.id, token),
-        fetchOrderTracking(token),
       ])
+      const tracking = profile?.role === 'driver' && driverOrders.length > 0
+        ? await fetchOrderTracking(token, driverOrders.map((order) => order.id))
+        : []
       if (active) setDashboardData({ profile, listings, sellerOrders, sellerItems, buyerOrders, buyerItems, driverOrders, tracking })
     }
 
@@ -595,25 +713,147 @@ function App() {
   }, [page, authUser])
 
   useEffect(() => {
-    const hasLiveDelivery = dashboardData.buyerOrders.some((order) => order.order_status === 'shipped')
-    if (page !== 'dashboard' || !authUser || !supabaseConfigured || !hasLiveDelivery) return undefined
+    if (!authUser || !supabaseConfigured) {
+      orderStatusSnapshot.current = null
+      setNotificationOrders({ sellerOrders: [], buyerOrders: [] })
+      setSiteNotification(null)
+      return undefined
+    }
+
     let active = true
-    const refreshTracking = async () => {
+    let requestInFlight = false
+    orderStatusSnapshot.current = null
+
+    const refreshOrderNotifications = async () => {
+      if (requestInFlight) return
+      requestInFlight = true
       try {
         const token = await getAccessToken()
         if (!token) throw new Error(t.authTryAgain)
-        const tracking = await fetchOrderTracking(token)
-        if (active) setDashboardData((current) => ({ ...current, tracking }))
+        const [sellerOrders, buyerOrders] = await Promise.all([
+          fetchSellerOrders(token),
+          fetchBuyerOrders(token),
+        ])
+        if (!active) return
+
+        const previous = orderStatusSnapshot.current
+        let nextNotification = null
+        if (!previous) {
+          const cancelledOrder = sellerOrders.find((order) => order.order_status === 'cancelled_by_buyer')
+          const pendingOrder = sellerOrders.find((order) => order.order_status === 'pending')
+          if (pendingOrder) nextNotification = { type: 'new_seller_order', orderId: pendingOrder.id }
+          else if (cancelledOrder) nextNotification = { type: 'buyer_cancelled', orderId: cancelledOrder.id }
+        } else {
+          for (const order of sellerOrders) {
+            const previousStatus = previous.seller.get(order.id)
+            if (order.order_status === 'pending' && previousStatus !== 'pending') {
+              nextNotification = { type: 'new_seller_order', orderId: order.id }
+              break
+            }
+            if (order.order_status === 'cancelled_by_buyer' && previousStatus !== 'cancelled_by_buyer') {
+              nextNotification = { type: 'buyer_cancelled', orderId: order.id }
+              break
+            }
+          }
+          if (!nextNotification) {
+            for (const order of buyerOrders) {
+              const previousStatus = previous.buyer.get(order.id)
+              if (previousStatus === order.order_status) continue
+              if (order.order_status === 'confirmed') nextNotification = { type: 'order_accepted', orderId: order.id }
+              else if (order.order_status === 'cancelled') nextNotification = { type: 'order_declined', orderId: order.id }
+              else if (order.order_status === 'cancelled_by_buyer') nextNotification = { type: 'buyer_cancelled_by_me', orderId: order.id }
+              else if (order.order_status === 'shipped') nextNotification = { type: 'order_shipped', orderId: order.id }
+              if (nextNotification) break
+            }
+          }
+        }
+
+        orderStatusSnapshot.current = {
+          seller: new Map(sellerOrders.map((order) => [order.id, order.order_status])),
+          buyer: new Map(buyerOrders.map((order) => [order.id, order.order_status])),
+        }
+        setNotificationOrders({ sellerOrders, buyerOrders })
+        setDashboardData((current) => ({ ...current, sellerOrders, buyerOrders }))
+        if (nextNotification) setSiteNotification(nextNotification)
+        else {
+          setSiteNotification((current) => {
+            if (current?.type !== 'new_seller_order') return current
+            return sellerOrders.some((order) => order.id === current.orderId && order.order_status === 'pending')
+              ? current
+              : null
+          })
+        }
       } catch (error) {
         if (active) setDashboardError(error.message || t.authTryAgain)
+      } finally {
+        requestInFlight = false
       }
     }
-    const interval = window.setInterval(refreshTracking, 15_000)
+
+    refreshOrderNotifications()
+    const interval = window.setInterval(refreshOrderNotifications, 5_000)
     return () => {
       active = false
       window.clearInterval(interval)
     }
-  }, [page, authUser, supabaseConfigured, dashboardData.buyerOrders])
+  }, [authUser])
+
+  useEffect(() => {
+    if (page !== 'dashboard' || !authUser || !supabaseConfigured || !expandedTrackingKey) return undefined
+    let active = true
+    let requestInFlight = false
+    const orderIds = expandedTrackingKey.split(',')
+    const refreshTracking = async () => {
+      if (requestInFlight) return
+      requestInFlight = true
+      try {
+        const token = await getAccessToken()
+        if (!token) throw new Error(t.authTryAgain)
+        const tracking = await fetchOrderTracking(token, orderIds)
+        if (active) setDashboardData((current) => ({ ...current, tracking }))
+      } catch (error) {
+        if (active) setDashboardError(error.message || t.authTryAgain)
+      } finally {
+        requestInFlight = false
+      }
+    }
+    refreshTracking()
+    const interval = window.setInterval(refreshTracking, 5_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [page, authUser, expandedTrackingKey])
+
+  useEffect(() => {
+    if (page !== 'dashboard' || !authUser || !supabaseConfigured || !expandedTrackingKey) return undefined
+    let active = true
+    const routeTargets = JSON.parse(expandedRouteTargetsKey)
+
+    async function refreshRoadRoutes() {
+      for (const target of routeTargets) {
+        const { orderId, startLatitude, startLongitude, endLatitude, endLongitude } = target
+        if (!hasCoordinates(startLatitude, startLongitude) || !hasCoordinates(endLatitude, endLongitude)) continue
+
+        const requestKey = `${orderId}:${startLatitude}:${startLongitude}:${endLatitude}:${endLongitude}`
+        const previousRequest = routeRequestTimes.current.get(requestKey) || 0
+        if (Date.now() - previousRequest < 60_000) continue
+        routeRequestTimes.current.set(requestKey, Date.now())
+        setRoadRoutes((current) => ({ ...current, [orderId]: { loading: true, error: '' } }))
+        try {
+          const route = await fetchDrivingRoute(startLatitude, startLongitude, endLatitude, endLongitude)
+          if (active) setRoadRoutes((current) => ({ ...current, [orderId]: { loading: false, error: '', route } }))
+          else routeRequestTimes.current.delete(requestKey)
+        } catch (error) {
+          if (active) setRoadRoutes((current) => ({ ...current, [orderId]: { loading: false, error: error.message || t.routeUnavailable } }))
+          else routeRequestTimes.current.delete(requestKey)
+        }
+      }
+    }
+
+    refreshRoadRoutes()
+    return () => { active = false }
+  }, [page, authUser, expandedTrackingKey, expandedRouteTargetsKey])
 
   useEffect(() => {
     if (!trackingOrderId) return undefined
@@ -628,7 +868,7 @@ function App() {
     let started = false
     const watchId = navigator.geolocation.watchPosition(async ({ coords }) => {
       const now = Date.now()
-      if (now - lastSentAt < 15_000) return
+      if (now - lastSentAt < 5_000) return
       lastSentAt = now
       try {
         const token = await getAccessToken()
@@ -718,6 +958,7 @@ function App() {
 
   function navigate(nextPage) {
     setPage(nextPage)
+    setTrackingExpandedOrderIds({})
     if (nextPage === 'dashboard') setDashboardView('overview')
     if (nextPage !== 'checkout') setCheckoutConfirmation(null)
     setMobileMenu(false)
@@ -728,6 +969,7 @@ function App() {
 
   function navigateDashboardView(nextView) {
     setDashboardView(nextView)
+    setTrackingExpandedOrderIds({})
     setDashboardError('')
     setDashboardNotice('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -819,6 +1061,9 @@ function App() {
       setDashboardRefresh(0)
       setDashboardNotice('')
       setDashboardError('')
+      setNotificationOrders({ sellerOrders: [], buyerOrders: [] })
+      setSiteNotification(null)
+      setTrackingExpandedOrderIds({})
       setListingSuccess(false)
       setCheckoutForm({ name: '', phone: '', address: '', district: '', city: '', postalCode: '', latitude: null, longitude: null, locationAccuracy: null })
       setDriverAssignments({})
@@ -895,7 +1140,7 @@ function App() {
         items: orderedProducts.map(({ product, quantity }) => ({ product_id: product.id, quantity })),
         shipping: checkoutForm,
       }, token)
-      setCheckoutConfirmation({ items: orderedProducts, orderIds, shipping: { ...checkoutForm } })
+      setCheckoutConfirmation({ items: orderedProducts, orderIds })
       setCartState({ key: cartKey, items: [] })
       setDashboardNotice(t.orderRequestSent)
       setDashboardRefresh((current) => current + 1)
@@ -951,16 +1196,17 @@ function App() {
     }
   }
 
-  async function deleteBuyerOrder(orderId) {
-    if (!window.confirm(t.deleteOrderConfirm)) return
+  async function cancelBuyerOrder(orderId) {
+    if (!window.confirm(t.cancelOrderConfirm)) return
     setDashboardAction(orderId)
     setDashboardError('')
     setDashboardNotice('')
     try {
       const token = await getAccessToken()
       if (!token) throw new Error(t.authTryAgain)
-      await deleteBuyerOrderRequest(orderId, token)
-      setDashboardNotice(t.orderDeleted)
+      await cancelBuyerOrderRequest(orderId, token)
+      setDashboardNotice(t.orderCancelled)
+      setSiteNotification({ type: 'buyer_cancelled_by_me', orderId })
       setDashboardRefresh((current) => current + 1)
     } catch (error) {
       setDashboardError(error.message || t.authTryAgain)
@@ -978,7 +1224,16 @@ function App() {
       if (!token) throw new Error(t.authTryAgain)
       await respondToSellerOrder(orderId, accept, token)
       setDashboardNotice(accept ? t.orderAccepted : t.orderRejected)
+      setSiteNotification((current) => {
+        if (current?.orderId !== orderId) return current
+        const nextPendingOrder = notificationOrders.sellerOrders.find((order) => order.id !== orderId && order.order_status === 'pending')
+        return nextPendingOrder ? { type: 'new_seller_order', orderId: nextPendingOrder.id } : null
+      })
       setDashboardRefresh((current) => current + 1)
+      if (accept) {
+        navigate('dashboard')
+        navigateDashboardView('incoming-orders')
+      }
     } catch (error) {
       setDashboardError(error.message || t.authTryAgain)
     } finally {
@@ -1135,8 +1390,54 @@ function App() {
   }
 
   function Header() {
+    const alertOrder = siteNotification
+      ? [...notificationOrders.sellerOrders, ...notificationOrders.buyerOrders].find((order) => order.id === siteNotification.orderId)
+      : null
+    const alertMessage = siteNotification?.type === 'new_seller_order'
+      ? t.newOrderNotification
+      : siteNotification?.type === 'buyer_cancelled'
+        ? t.buyerCancelledNotice
+        : siteNotification?.type === 'buyer_cancelled_by_me'
+          ? t.orderCancelled
+          : siteNotification?.type === 'order_accepted'
+            ? t.orderAcceptedNotice
+            : siteNotification?.type === 'order_declined'
+              ? t.orderDeclinedNotice
+              : siteNotification?.type === 'order_shipped'
+                ? t.orderShippedNotice
+                : ''
+    const openAlertOrder = () => {
+      const sellerAlert = siteNotification?.type === 'new_seller_order' || siteNotification?.type === 'buyer_cancelled'
+      setSiteNotification(null)
+      navigate('dashboard')
+      navigateDashboardView(sellerAlert ? 'incoming-orders' : 'buyer-orders')
+    }
+
     return (
       <header className="site-header">
+        {siteNotification && (
+          <div className={`top-notification ${siteNotification.type === 'new_seller_order' ? 'is-priority' : ''}`} role="status">
+            <div className="top-notification-copy">
+              <strong>{alertMessage}</strong>
+              <span>
+                {alertOrder
+                  ? `${alertOrder.shipping_name} · ${money(Number(alertOrder.total_amount))} · ${t.orderId}: ${alertOrder.id}`
+                  : `${t.orderId}: ${siteNotification.orderId}`}
+              </span>
+            </div>
+            <div className="top-notification-actions">
+              {siteNotification.type === 'new_seller_order' ? (
+                <>
+                  <button className="button-primary" type="button" disabled={dashboardAction === siteNotification.orderId} onClick={() => respondToOrder(siteNotification.orderId, true)}>{dashboardAction === siteNotification.orderId ? '…' : t.acceptOrder}</button>
+                  <button className="button-secondary" type="button" disabled={dashboardAction === siteNotification.orderId} onClick={() => respondToOrder(siteNotification.orderId, false)}>{t.rejectOrder}</button>
+                </>
+              ) : (
+                <button className="button-secondary" type="button" onClick={openAlertOrder}>{t.viewOrder}</button>
+              )}
+              <button className="top-notification-close" type="button" aria-label={t.close} onClick={() => setSiteNotification(null)}><Icon name="close" size={16} /></button>
+            </div>
+          </div>
+        )}
         <div className="header-inner">
           <button className="brand" type="button" onClick={() => navigate('home')} aria-label="Artrekha home">
             <span className="brand-symbol"><span /><span /><span /></span>
@@ -1308,7 +1609,7 @@ function App() {
 
   function CheckoutPage() {
     if (checkoutConfirmation) {
-      const { items, orderIds, shipping } = checkoutConfirmation
+      const { items, orderIds } = checkoutConfirmation
       const confirmationTotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
       return (
         <main className="page-main inner-page checkout-page">
@@ -1317,16 +1618,9 @@ function App() {
             <span className="eyebrow muted-eyebrow">{t.marketplace}</span>
             <h1>{t.orderRequestSent}</h1>
             <p>{t.paymentInfo}</p>
-            <div className="dashboard-delivery">
+            <div className="order-confirmation-ids">
               <strong>{t.orderId}</strong>
               {(orderIds || []).map((orderId) => <span key={orderId}>{orderId}</span>)}
-              <strong>{t.contactDetails}</strong>
-              <span>{shipping.name} · {shipping.phone}</span>
-              <span>{shipping.address}, {shipping.city}, {shipping.district} {shipping.postalCode}</span>
-              {shipping.locationAccuracy !== null && <span>{t.locationAccuracy}: ±{Math.round(shipping.locationAccuracy)} m</span>}
-              {hasCoordinates(shipping.latitude, shipping.longitude) && (
-                <a href={`https://www.openstreetmap.org/?mlat=${shipping.latitude}&mlon=${shipping.longitude}#map=16/${shipping.latitude}/${shipping.longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
-              )}
             </div>
             <div className="order-confirmation-products">
               {items.map(({ product, quantity }) => (
@@ -1521,6 +1815,8 @@ function App() {
     const pendingSellerOrders = dashboardData.sellerOrders.filter((order) => order.order_status === 'pending')
     const statusLabel = (status) => status === 'confirmed'
       ? t.requestConfirmed
+      : status === 'cancelled_by_buyer'
+        ? t.cancelledByBuyer
       : status === 'cancelled'
         ? t.requestDeclined
         : status === 'shipped'
@@ -1549,16 +1845,6 @@ function App() {
         {dashboardLoading && <div className="catalog-loading">{t.dashboardLoading}</div>}
         {authUser && !dashboardLoading && (
           <>
-            {dashboardView === 'overview' && pendingSellerOrders.length > 0 && (
-              <div className="seller-order-notification" role="status">
-                <span className="seller-order-notification-icon"><Icon name="message" size={23} /></span>
-                <div>
-                  <strong>{t.newOrderNotification} · {pendingSellerOrders.length}</strong>
-                  <p><b>{pendingSellerOrders[0].shipping_name}</b> {t.orderedItems} <b>{dashboardData.sellerItems.filter((item) => item.order_id === pendingSellerOrders[0].id).map((item) => item.product_name).join(', ')}</b></p>
-                </div>
-                <button className="button-secondary" type="button" onClick={() => navigateDashboardView('incoming-orders')}>{t.viewOrderRequests}</button>
-              </div>
-            )}
             {dashboardView === 'overview' && (
               <nav className="dashboard-navigation-grid" aria-label={t.dashboard}>
                 <button className="dashboard-navigation-card" type="button" onClick={() => navigateDashboardView('listings')}>
@@ -1673,7 +1959,27 @@ function App() {
                     const items = dashboardData.buyerItems.filter((item) => item.order_id === order.id)
                     const tracking = dashboardData.tracking.find((row) => row.order_id === order.id)
                     const hasDriverLocation = hasCoordinates(tracking?.latitude, tracking?.longitude)
-                    const hasDestination = hasCoordinates(order.shipping_latitude, order.shipping_longitude)
+                    const trackingVisible = Boolean(trackingExpandedOrderIds[order.id])
+                    const routeState = roadRoutes[order.id]
+                    const routeChart = routeState?.route && hasDriverLocation
+                      ? getRouteChart(routeState.route.geometry.coordinates, tracking.latitude, tracking.longitude)
+                      : null
+                    const daysUntilDelivery = getDaysUntilDelivery(tracking?.estimated_delivery_at)
+                    const remainingRouteDistance = routeChart
+                      ? (routeState.route.distance * (1 - routeChart.progress)) / 1000
+                      : null
+                    const remainingTravelTime = routeChart
+                      ? routeState.route.duration * (1 - routeChart.progress)
+                      : null
+                    const routeStatus = routeChart?.progress >= 0.9
+                      ? t.routeAlmostThere
+                      : routeChart?.progress >= 0.5
+                        ? t.routeHalfway
+                        : routeChart?.progress > 0.05
+                          ? t.routeMoving
+                          : t.routeStarted
+                    const canTrackOrder = ['pending', 'confirmed', 'processing', 'shipped'].includes(order.order_status)
+                    const canCancelOrder = ['pending', 'confirmed', 'processing'].includes(order.order_status)
                     return (
                       <article className="dashboard-order-card" key={order.id}>
                         <div className="dashboard-order-heading">
@@ -1686,27 +1992,73 @@ function App() {
                         </div>
                         <div className="dashboard-delivery">
                           <strong>{t.cashOnDelivery}</strong>
-                          <strong>{t.contactDetails}</strong>
-                          <span>{order.shipping_name} · {order.shipping_phone}</span>
-                          <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
-                          {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <span>{t.locationAccuracy}: ±{Math.round(order.shipping_location_accuracy)} m</span>}
-                          {hasCoordinates(order.shipping_latitude, order.shipping_longitude) && (
-                            <a href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`} target="_blank" rel="noreferrer">{t.openRoute}</a>
-                          )}
-                          {tracking?.estimated_delivery_at && <span>{t.estimatedDelivery}: {formatDeliveryDate(tracking.estimated_delivery_at)}</span>}
-                          {order.order_status === 'shipped' && hasDriverLocation && (
+                          {canTrackOrder && (
                             <>
-                              <strong>{t.trackingMap}</strong>
-                              <iframe className="delivery-map" title={t.trackingMap} loading="lazy" src={getTrackingMapUrl(tracking.latitude, tracking.longitude, order.shipping_latitude, order.shipping_longitude)} />
-                              <span>{t.lastLocationUpdate}: {new Date(tracking.updated_at).toLocaleTimeString(language === 'hi' ? 'hi-IN' : 'en-IN')}</span>
-                              {hasDestination && <a href={getTrackingRouteUrl(tracking.latitude, tracking.longitude, order.shipping_latitude, order.shipping_longitude)} target="_blank" rel="noreferrer">{t.openRoute}</a>}
+                              <button
+                                className="button-secondary tracking-toggle"
+                                type="button"
+                                aria-expanded={trackingVisible}
+                                onClick={() => setTrackingExpandedOrderIds((current) => ({ ...current, [order.id]: !current[order.id] }))}
+                              >
+                                {trackingVisible ? t.hideTracking : t.trackOrder}
+                              </button>
+                              <span className="tracking-privacy-note">{t.routePrivacyNote}</span>
                             </>
                           )}
-                          {order.order_status === 'shipped' && !hasDriverLocation && <span>{t.waitingForDriver}</span>}
-                          {order.order_status === 'delivered' && <span>{t.orderDelivered}</span>}
-                          {order.order_status === 'pending' && (
+                          {trackingVisible && (
+                            <>
+                              <strong>{t.contactDetails}</strong>
+                              <span>{order.shipping_name} · {order.shipping_phone}</span>
+                              <span>{order.shipping_address}, {order.shipping_city}, {order.shipping_district} {order.shipping_postal_code}</span>
+                              {order.shipping_location_accuracy !== null && order.shipping_location_accuracy !== undefined && <span>{t.locationAccuracy}: ±{Math.round(order.shipping_location_accuracy)} m</span>}
+                              {tracking?.estimated_delivery_at && (
+                                <span>
+                                  {t.deliveryBy}: {formatDeliveryDate(tracking.estimated_delivery_at)}
+                                  {daysUntilDelivery !== null && ` · ${daysUntilDelivery === 0 ? t.arrivesToday : `${t.deliveryIn} ${daysUntilDelivery} ${daysUntilDelivery === 1 ? t.day : t.days}`}`}
+                                </span>
+                              )}
+                              {order.order_status !== 'pending' && !tracking?.estimated_delivery_at && <span>{t.deliveryEstimatePending}</span>}
+                              {order.order_status === 'pending' && <span>{t.requestPending}</span>}
+                              {order.order_status !== 'pending' && order.order_status !== 'shipped' && !hasDriverLocation && <span>{t.waitingForDriver}</span>}
+                              {order.order_status === 'shipped' && hasDriverLocation && (
+                                <>
+                                  {routeState?.loading && <span>{t.deliveryRoute}…</span>}
+                                  {routeState?.error && (
+                                    <span role="alert">
+                                      {t.routeUnavailable} <a href={getTrackingRouteUrl(tracking.latitude, tracking.longitude, order.shipping_latitude, order.shipping_longitude)} target="_blank" rel="noreferrer">{t.openRoute}</a>
+                                    </span>
+                                  )}
+                                  {routeChart && (
+                                    <div className="delivery-route-panel">
+                                      <div className="delivery-route-heading">
+                                        <strong>{routeStatus}</strong>
+                                        <span>{t.routeProgress}: {Math.round(routeChart.progress * 100)}%</span>
+                                      </div>
+                                      <svg className="delivery-route-chart" viewBox="0 0 1000 300" role="img" aria-label={`${t.deliveryRoute}: ${routeStatus}`}>
+                                        <path className="delivery-route-line" d={routeChart.path} />
+                                        <path className="delivery-route-complete" d={routeChart.progressPath} />
+                                        {routeChart.checkpoints.map((point, index) => <circle className="delivery-route-checkpoint" key={index} cx={point.x} cy={point.y} r="7" />)}
+                                        <circle className="delivery-route-start" cx={routeChart.start.x} cy={routeChart.start.y} r="11" />
+                                        <circle className="delivery-route-driver" cx={routeChart.routeMarker.x} cy={routeChart.routeMarker.y} r="13" />
+                                        <circle className="delivery-route-end" cx={routeChart.destination.x} cy={routeChart.destination.y} r="11" />
+                                      </svg>
+                                      <div className="delivery-route-endpoints"><span>{t.routeStartPoint}</span><span>{t.routeEndPoint}</span></div>
+                                      <div className="delivery-route-metrics">
+                                        <span>{t.distanceRemaining}: {remainingRouteDistance.toFixed(1)} km</span>
+                                        <span>{t.estimatedArrival}: {formatTravelDuration(remainingTravelTime, language)}</span>
+                                        {tracking.updated_at && <span>{t.lastLocationUpdate}: {new Date(tracking.updated_at).toLocaleTimeString(language === 'hi' ? 'hi-IN' : 'en-IN')}</span>}
+                                      </div>
+                                      <a href={getTrackingRouteUrl(tracking.latitude, tracking.longitude, order.shipping_latitude, order.shipping_longitude)} target="_blank" rel="noreferrer">{t.openRoute}</a>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                              {order.order_status === 'shipped' && !hasDriverLocation && <span>{t.waitingForDriver}</span>}
+                            </>
+                          )}
+                          {canCancelOrder && (
                             <div className="dashboard-order-actions">
-                              <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => deleteBuyerOrder(order.id)}>{dashboardAction === order.id ? '…' : t.deleteOrder}</button>
+                              <button className="button-secondary" type="button" disabled={dashboardAction === order.id} onClick={() => cancelBuyerOrder(order.id)}>{dashboardAction === order.id ? '…' : t.cancelOrder}</button>
                             </div>
                           )}
                         </div>

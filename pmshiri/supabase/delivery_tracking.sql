@@ -21,6 +21,13 @@ alter table public.orders
   add column if not exists shipping_location_accuracy double precision,
   add column if not exists assigned_driver_id uuid references public.profiles (id) on delete set null;
 
+alter table public.orders
+  drop constraint if exists orders_order_status_check;
+alter table public.orders
+  add constraint orders_order_status_check check (
+    order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'cancelled_by_buyer', 'refund_pending', 'refunded')
+  );
+
 do $$
 begin
   if not exists (
@@ -70,6 +77,9 @@ create table if not exists public.delivery_tracking (
   status text not null default 'assigned'
     check (status in ('assigned', 'in_transit', 'delivered')),
   estimated_delivery_at date,
+  started_latitude double precision,
+  started_longitude double precision,
+  started_at timestamptz,
   updated_at timestamptz not null default now(),
   constraint delivery_tracking_coordinates_check check (
     (latitude is null and longitude is null)
@@ -82,6 +92,32 @@ create table if not exists public.delivery_tracking (
     )
   )
 );
+
+alter table public.delivery_tracking
+  add column if not exists started_latitude double precision,
+  add column if not exists started_longitude double precision,
+  add column if not exists started_at timestamptz;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'delivery_tracking_start_coordinates_check'
+      and conrelid = 'public.delivery_tracking'::regclass
+  ) then
+    alter table public.delivery_tracking
+      add constraint delivery_tracking_start_coordinates_check check (
+        (started_latitude is null and started_longitude is null)
+        or (
+          started_latitude is not null
+          and started_longitude is not null
+          and started_latitude between -90 and 90
+          and started_longitude between -180 and 180
+        )
+      );
+  end if;
+end;
+$$;
 
 alter table public.delivery_tracking enable row level security;
 
@@ -206,7 +242,7 @@ begin
   where lower(auth.users.email) = lower(btrim(p_driver_email))
     and profiles.role = 'driver';
   if selected_driver_id is null then
-    raise exception 'No driver account was found for that email.';
+    raise exception 'No driver account was found. Create the account, then set public.profiles.role to driver before assigning it.';
   end if;
 
   select order_status into current_status
@@ -234,6 +270,9 @@ begin
     set driver_id = excluded.driver_id,
         latitude = null,
         longitude = null,
+        started_latitude = null,
+        started_longitude = null,
+        started_at = null,
         status = 'assigned',
         estimated_delivery_at = excluded.estimated_delivery_at,
         updated_at = now();
@@ -266,6 +305,9 @@ begin
   update public.delivery_tracking
   set latitude = p_latitude,
       longitude = p_longitude,
+      started_latitude = coalesce(started_latitude, p_latitude),
+      started_longitude = coalesce(started_longitude, p_longitude),
+      started_at = coalesce(started_at, now()),
       status = 'in_transit',
       updated_at = now()
   where order_id = p_order_id
@@ -326,6 +368,37 @@ $$;
 revoke all on function public.complete_driver_delivery(uuid) from public;
 grant execute on function public.complete_driver_delivery(uuid) to authenticated;
 
+drop function if exists public.delete_buyer_order_request(uuid);
+
+create or replace function public.cancel_buyer_order_request(p_order_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Sign in is required to cancel an order.';
+  end if;
+
+  update public.orders
+  set order_status = 'cancelled_by_buyer',
+      assigned_driver_id = null
+  where id = p_order_id
+    and buyer_id = (select auth.uid())
+    and order_status in ('pending', 'confirmed', 'processing');
+  if not found then
+    raise exception 'Only your not-yet-dispatched orders can be cancelled.';
+  end if;
+
+  delete from public.delivery_tracking
+  where order_id = p_order_id;
+end;
+$$;
+
+revoke all on function public.cancel_buyer_order_request(uuid) from public;
+grant execute on function public.cancel_buyer_order_request(uuid) to authenticated;
+
 drop view if exists public.seller_order_requests;
 create view public.seller_order_requests
 with (security_barrier = true)
@@ -358,31 +431,6 @@ as
   where orders.seller_id = (select auth.uid());
 
 grant select on public.seller_order_requests to authenticated;
-
-create or replace function public.delete_buyer_order_request(p_order_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  if (select auth.uid()) is null then
-    raise exception 'Sign in is required to delete an order.';
-  end if;
-
-  delete from public.orders
-  where id = p_order_id
-    and buyer_id = (select auth.uid())
-    and order_status = 'pending';
-
-  if not found then
-    raise exception 'Only your pending order requests can be deleted.';
-  end if;
-end;
-$$;
-
-revoke all on function public.delete_buyer_order_request(uuid) from public;
-grant execute on function public.delete_buyer_order_request(uuid) to authenticated;
 
 -- Promote a driver's already-registered account in the SQL Editor:
 -- update public.profiles

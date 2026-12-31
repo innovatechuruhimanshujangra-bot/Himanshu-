@@ -163,7 +163,7 @@ create table if not exists public.orders (
   payment_status text not null default 'pending'
     check (payment_status in ('pending', 'paid', 'failed', 'refund_pending', 'refunded')),
   order_status text not null default 'pending'
-    check (order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'refund_pending', 'refunded')),
+    check (order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'cancelled_by_buyer', 'refund_pending', 'refunded')),
   shipping_name text,
   shipping_phone text,
   shipping_address text,

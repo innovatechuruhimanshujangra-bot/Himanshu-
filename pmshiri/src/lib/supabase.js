@@ -84,8 +84,8 @@ export async function fetchBuyerOrders(token) {
   return databaseRequest(`orders?${params}`, { token })
 }
 
-export async function deleteBuyerOrderRequest(orderId, token) {
-  return databaseRequest('rpc/delete_buyer_order_request', {
+export async function cancelBuyerOrderRequest(orderId, token) {
+  return databaseRequest('rpc/cancel_buyer_order_request', {
     method: 'POST',
     token,
     body: { p_order_id: orderId },
@@ -110,11 +110,12 @@ export async function fetchDriverOrders(driverId, token) {
   return databaseRequest(`orders?${params}`, { token })
 }
 
-export async function fetchOrderTracking(token) {
+export async function fetchOrderTracking(token, orderIds = []) {
   const params = new URLSearchParams({
-    select: 'order_id,driver_id,latitude,longitude,status,estimated_delivery_at,updated_at',
+    select: 'order_id,driver_id,latitude,longitude,started_latitude,started_longitude,started_at,status,estimated_delivery_at,updated_at',
     order: 'updated_at.desc',
   })
+  if (orderIds.length > 0) params.set('order_id', `in.(${orderIds.join(',')})`)
   return databaseRequest(`delivery_tracking?${params}`, { token })
 }
 

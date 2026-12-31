@@ -7,11 +7,30 @@
 }
 
 .site-header {
-  position: relative;
-  z-index: 5;
+  position: sticky;
+  top: 0;
+  z-index: 20;
   border-bottom: 1px solid var(--line);
   background: var(--page);
 }
+
+.top-notification {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px max(24px, calc((100% - 1192px) / 2));
+  border-bottom: 1px solid var(--line);
+  background: var(--notice);
+  color: var(--ink);
+}
+.top-notification.is-priority { background: var(--green-pale); }
+.top-notification-copy { display: grid; min-width: 0; gap: 3px; }
+.top-notification-copy strong { color: var(--green-800); font-size: clamp(14px, 1.8vw, 21px); font-weight: 750; }
+.top-notification-copy span { overflow-wrap: anywhere; color: var(--muted); font-size: 10px; }
+.top-notification-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.top-notification-actions .button-primary, .top-notification-actions .button-secondary { min-height: 38px; }
+.top-notification-close { display: inline-grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
 
 .header-inner,
 .page-main,
@@ -587,7 +606,27 @@
 .checkout-location { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .checkout-location p, .tracking-update { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .delivery-map { width: 100%; min-height: 260px; border: 1px solid var(--line); background: var(--green-pale); }
+.tracking-toggle { align-self: start; margin-top: 5px; }
+.tracking-privacy-note { color: var(--muted); font-size: 9px; }
+.delivery-route-panel { display: grid; gap: 9px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); background: var(--surface); }
+.delivery-route-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); }
+.delivery-route-heading strong { color: var(--green-800); font-size: 12px; }
+.delivery-route-heading span, .delivery-route-metrics span { color: var(--muted); font-size: 10px; }
+.delivery-route-chart { width: 100%; min-height: 120px; overflow: visible; background: var(--green-pale); }
+.delivery-route-endpoints { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 9px; }
+.delivery-route-line, .delivery-route-complete { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 28px; }
+.delivery-route-line { stroke: var(--line); }
+.delivery-route-complete { stroke: var(--green-700); }
+.delivery-route-start, .delivery-route-driver, .delivery-route-end { stroke: var(--surface); stroke-width: 6px; }
+.delivery-route-start { fill: var(--muted); }
+.delivery-route-driver { fill: var(--green-800); }
+.delivery-route-end { fill: #b94b42; }
+.delivery-route-checkpoint { fill: var(--surface); stroke: var(--green-600); stroke-width: 5px; }
+.delivery-route-metrics { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.delivery-route-panel > a { color: var(--green-800); font-size: 10px; font-weight: 650; }
 .order-confirmation { width: min(760px, 100%); margin: 22px auto 42px; padding: clamp(24px, 5vw, 48px); border: 1px solid var(--line); background: var(--surface); }
+.order-confirmation-ids { display: grid; gap: 5px; margin-top: 18px; padding: 12px; border-left: 2px solid var(--green-700); background: var(--green-pale); color: var(--ink); font-size: 10px; overflow-wrap: anywhere; }
+.order-confirmation-ids > strong { color: var(--green-800); }
 .order-confirmation-icon { display: grid; width: 66px; height: 66px; margin-bottom: 19px; place-items: center; border-radius: 50%; background: var(--green-pale); color: var(--green-800); }
 .order-confirmation h1 { margin: 10px 0; color: var(--ink); font-family: var(--display); font-size: clamp(28px, 4vw, 40px); font-weight: 500; line-height: 1.15; }
 .order-confirmation > p { max-width: 550px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -682,6 +721,8 @@
 }
 
 @media (max-width: 680px) {
+  .top-notification { grid-template-columns: 1fr; gap: 9px; padding: 10px 18px; }
+  .top-notification-actions { justify-content: flex-start; }
   .header-inner, .page-main, .footer-inner { width: calc(100% - 36px); }
   .header-inner { height: 66px; gap: 10px; }
   .brand { gap: 8px; font-size: 20px; }
