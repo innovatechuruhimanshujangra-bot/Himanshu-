@@ -605,7 +605,6 @@ const copy = {
 }
 
 const categories = ['artworks', 'notes', 'projects']
-const bottomNavigationPages = ['home', 'market', 'product', 'dashboard', 'profile', 'about', 'contact', 'help', 'developer']
 const money = (amount) => `₹${amount.toLocaleString('en-IN')}`
 const readStored = (key, fallback) => {
   try {
@@ -2406,8 +2405,6 @@ function App() {
                   {dashboardData.adminProfiles.length === 0
                     ? <p className="dashboard-section-empty">{t.noAdminAccounts}</p>
                     : <div className="admin-account-list">{dashboardData.adminProfiles.map((profile) => {
-                      const nextRole = profile.role === 'seller' ? 'buyer' : 'seller'
-                      const canChangeRole = ['buyer', 'seller'].includes(profile.role)
                       return (
                         <article className="admin-account-row" key={profile.id}>
                           <div className="admin-account-avatar"><Icon name="user" size={16} /></div>
@@ -2423,26 +2420,14 @@ function App() {
                               {' · '}{profile.is_banned ? t.accountBannedStatus : t.accountActiveStatus}
                             </span>
                             {profile.role !== 'admin' && (
-                              <>
-                                {canChangeRole && (
-                                  <button
-                                    className="button-secondary"
-                                    type="button"
-                                    disabled={dashboardAction === profile.id}
-                                    onClick={() => updateManagedAccount(profile, nextRole, profile.is_banned)}
-                                  >
-                                    {dashboardAction === profile.id ? t.accountSaving : profile.role === 'seller' ? t.makeBuyer : t.makeSeller}
-                                  </button>
-                                )}
-                                <button
-                                  className="button-secondary"
-                                  type="button"
-                                  disabled={dashboardAction === profile.id}
-                                  onClick={() => updateManagedAccount(profile, profile.role, !profile.is_banned)}
-                                >
-                                  {dashboardAction === profile.id ? t.accountSaving : profile.is_banned ? t.unbanAccount : t.banAccount}
-                                </button>
-                              </>
+                              <button
+                                className="button-secondary"
+                                type="button"
+                                disabled={dashboardAction === profile.id}
+                                onClick={() => updateManagedAccount(profile, profile.role, !profile.is_banned)}
+                              >
+                                {dashboardAction === profile.id ? t.accountSaving : profile.is_banned ? t.unbanAccount : t.banAccount}
+                              </button>
                             )}
                           </div>
                         </article>
@@ -2917,7 +2902,6 @@ function App() {
   }
 
   function BottomNavigation() {
-    if (!bottomNavigationPages.includes(page)) return null
     const ordersActive = page === 'dashboard' && dashboardView === 'buyer-orders'
     return (
       <nav className="mobile-bottom-nav" aria-label={t.mobileNavigation}>
@@ -2961,7 +2945,7 @@ function App() {
   else if (page === 'developer') content = InfoPage({ developer: true })
   else content = HomePage()
 
-  const hasBottomNavigation = !isAccountBanned && bottomNavigationPages.includes(page)
+  const hasBottomNavigation = !isAccountBanned
   return <div className={`app-shell${hasBottomNavigation ? ' has-bottom-nav' : ''}`}><Header />{content}<Footer />{BottomNavigation()}{toast && <div className="toast-message" role="status"><span>✓</span>{toast}</div>}</div>
 }
 

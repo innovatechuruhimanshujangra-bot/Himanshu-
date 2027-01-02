@@ -9,6 +9,41 @@ where profile.role = 'buyer'
     where products.seller_id = profile.id
   );
 
+create or replace function public.sync_profile_role_from_activity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_table_name = 'products' and tg_op = 'INSERT' then
+    update public.profiles
+    set role = 'seller'
+    where id = new.seller_id
+      and role in ('buyer', 'seller');
+  elsif tg_table_name = 'orders' and tg_op = 'INSERT' then
+    update public.profiles
+    set role = 'buyer'
+    where id = new.buyer_id
+      and role in ('buyer', 'seller');
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.sync_profile_role_from_activity() from public;
+
+drop trigger if exists products_sync_seller_role on public.products;
+create trigger products_sync_seller_role
+  after insert on public.products
+  for each row execute function public.sync_profile_role_from_activity();
+
+drop trigger if exists orders_sync_buyer_role on public.orders;
+create trigger orders_sync_buyer_role
+  after insert on public.orders
+  for each row execute function public.sync_profile_role_from_activity();
+
 create or replace function public.is_marketplace_active()
 returns boolean
 language sql
