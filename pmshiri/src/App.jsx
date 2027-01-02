@@ -314,9 +314,14 @@ const copy = {
     cancelOrderConfirm: 'Cancel this order before it is dispatched?', orderCancelled: 'Your order was cancelled.',
     cancelledByBuyer: 'Cancelled by buyer', buyerCancelledNotice: 'The buyer cancelled this order.',
     orderAcceptedNotice: 'The seller accepted your order.', orderDeclinedNotice: 'The seller declined your order.',
+    orderAcceptedSuccessTitle: 'Order accepted successfully',
+    orderAcceptedSuccessText: 'The seller accepted your request. Delivery updates will appear here.',
     orderShippedNotice: 'Your order is on the way.', orderDeliveredNotice: 'Your order was delivered. Confirm when you have received it.',
     orderHalfwayNotice: 'The seller has marked your order halfway to you.',
     orderComplete: 'Order complete', completeOrder: 'Confirm order received', orderCompleteSuccess: 'Your order is now complete.',
+    orderCompleteSuccessText: 'You confirmed that you received this order. Thank you for shopping with Artrekha.',
+    buyerCompletedSuccessTitle: 'Delivery confirmed by buyer',
+    buyerCompletedSuccessText: 'The buyer confirmed receipt. This order is now complete.',
     buyerCompletedNotice: 'The buyer confirmed this order as complete.', deliveryRoute: 'Delivery route',
     distanceRemaining: 'Approx. distance remaining', routeProgress: 'Route progress',
     estimatedArrival: 'Approx. drive time', deliveryBy: 'Seller estimate',
@@ -478,9 +483,14 @@ const copy = {
     cancelOrderConfirm: 'डिस्पैच होने से पहले यह ऑर्डर रद्द करें?', orderCancelled: 'आपका ऑर्डर रद्द कर दिया गया।',
     cancelledByBuyer: 'खरीदार ने रद्द किया', buyerCancelledNotice: 'खरीदार ने यह ऑर्डर रद्द कर दिया।',
     orderAcceptedNotice: 'विक्रेता ने आपका ऑर्डर स्वीकार किया।', orderDeclinedNotice: 'विक्रेता ने आपका ऑर्डर अस्वीकार किया।',
+    orderAcceptedSuccessTitle: 'ऑर्डर सफलतापूर्वक स्वीकार हुआ',
+    orderAcceptedSuccessText: 'विक्रेता ने आपका अनुरोध स्वीकार कर लिया है। डिलीवरी की जानकारी यहाँ मिलेगी।',
     orderShippedNotice: 'आपका ऑर्डर रास्ते में है।', orderDeliveredNotice: 'आपका ऑर्डर डिलीवर हो गया है। मिलने के बाद पुष्टि करें।',
     orderHalfwayNotice: 'विक्रेता ने बताया है कि आपका ऑर्डर आधा रास्ता पहुँच गया है।',
     orderComplete: 'ऑर्डर पूरा', completeOrder: 'ऑर्डर मिला—पूरा करें', orderCompleteSuccess: 'आपका ऑर्डर पूरा हो गया।',
+    orderCompleteSuccessText: 'आपने ऑर्डर मिलने की पुष्टि कर दी है। Artrekha से खरीदारी के लिए धन्यवाद।',
+    buyerCompletedSuccessTitle: 'खरीदार ने डिलीवरी की पुष्टि की',
+    buyerCompletedSuccessText: 'खरीदार को ऑर्डर मिल गया है। यह ऑर्डर अब पूरा हो गया है।',
     buyerCompletedNotice: 'खरीदार ने ऑर्डर पूरा होने की पुष्टि की।', deliveryRoute: 'डिलीवरी का रास्ता',
     distanceRemaining: 'लगभग बाकी दूरी', routeProgress: 'रास्ते की प्रगति',
     estimatedArrival: 'अनुमानित यात्रा समय', deliveryBy: 'विक्रेता का अनुमान',
@@ -654,6 +664,7 @@ function Icon({ name, size = 20 }) {
     orders: <><path d="M7 3h10l3 3v15H4V3h3Z" /><path d="M8 11h8M8 15h8M8 7h3" /></>,
     user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
     close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+    check: <path d="m5 12 4 4L19 6" />,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
     star: <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />,
     heart: <path d="M20.8 8.6c0 4.5-8.8 10-8.8 10s-8.8-5.5-8.8-10a4.6 4.6 0 0 1 8.8-1.8 4.6 4.6 0 0 1 8.8 1.8Z" />,
@@ -2509,7 +2520,7 @@ function App() {
                     return (
                       <article className={`dashboard-order-card${accepted ? ' is-accepted' : ''}`} key={order.id}>
                         <div className="dashboard-order-heading">
-                          <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{t.buyerLabel}: {order.shipping_name}</h3></div>
+                          <div><span className={`dashboard-status${accepted ? ' is-success' : ''}`}>{statusLabel(order.order_status)}</span><h3>{t.buyerLabel}: {order.shipping_name}</h3></div>
                           <strong>{money(Number(order.total_amount))}</strong>
                         </div>
                         <div className="dashboard-delivery"><strong>{t.orderId}</strong><span>{order.id}</span></div>
@@ -2524,6 +2535,12 @@ function App() {
                             </div>
                           ))}
                         </div>
+                        {order.order_status === 'completed' && (
+                          <div className="order-success-banner" role="status">
+                            <span className="order-success-icon"><Icon name="check" size={19} /></span>
+                            <div><strong>{t.buyerCompletedSuccessTitle}</strong><p>{t.buyerCompletedSuccessText}</p></div>
+                          </div>
+                        )}
                         {accepted && (
                           <div className="dashboard-delivery">
                             <strong>{t.deliveryDetails}</strong>
@@ -2628,7 +2645,7 @@ function App() {
                     return (
                       <article className="dashboard-order-card" key={order.id}>
                         <div className="dashboard-order-heading">
-                          <div><span className="dashboard-status">{statusLabel(order.order_status)}</span><h3>{order.shipping_name}</h3></div>
+                          <div><span className={`dashboard-status${acceptedSellerStatuses.includes(order.order_status) ? ' is-success' : ''}`}>{statusLabel(order.order_status)}</span><h3>{order.shipping_name}</h3></div>
                           <strong>{money(Number(order.total_amount))}</strong>
                         </div>
                         <div className="dashboard-delivery"><strong>{t.orderId}</strong><span>{order.id}</span></div>
@@ -2643,6 +2660,18 @@ function App() {
                             </div>
                           ))}
                         </div>
+                        {['confirmed', 'processing', 'shipped', 'delivered'].includes(order.order_status) && (
+                          <div className="order-success-banner" role="status">
+                            <span className="order-success-icon"><Icon name="check" size={19} /></span>
+                            <div><strong>{t.orderAcceptedSuccessTitle}</strong><p>{t.orderAcceptedSuccessText}</p></div>
+                          </div>
+                        )}
+                        {order.order_status === 'completed' && (
+                          <div className="order-success-banner" role="status">
+                            <span className="order-success-icon"><Icon name="check" size={19} /></span>
+                            <div><strong>{t.orderCompleteSuccess}</strong><p>{t.orderCompleteSuccessText}</p></div>
+                          </div>
+                        )}
                         {order.delivery_stage && order.delivery_stage !== 'not_started' && (
                           <div className="dashboard-delivery">
                             <strong>{t.deliveryProgressLabel}</strong>

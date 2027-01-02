@@ -790,7 +790,7 @@
 .dashboard-listing-copy p { margin: 0; color: var(--muted); font-size: 9px; }
 .dashboard-listing-copy > strong { color: var(--ink); font-size: 12px; }
 .dashboard-status { display: inline-flex; padding: 5px 8px; border-radius: 20px; background: var(--notice); color: var(--muted); font-size: 9px; font-weight: 650; }
-.dashboard-status.is-published { background: var(--green-pale); color: var(--green-800); }
+.dashboard-status.is-published, .dashboard-status.is-success { background: var(--green-pale); color: var(--green-800); }
 .dashboard-order-list { display: grid; gap: 12px; }
 .dashboard-order-card { padding: clamp(18px, 3vw, 24px); border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at 100% 0%, var(--green-pale), transparent 45%), var(--surface); box-shadow: 0 8px 24px rgba(27, 38, 24, .045); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
 .dashboard-order-card:hover { border-color: color-mix(in srgb, var(--green-600) 48%, var(--line)); box-shadow: 0 14px 32px rgba(27, 38, 24, .09); transform: translateY(-1px); }
@@ -804,6 +804,11 @@
 .dashboard-order-item-placeholder { display: grid; place-items: center; color: var(--green-700); }
 .dashboard-order-item small { margin-left: 5px; color: var(--muted); }
 .dashboard-order-item strong { font-size: 10px; white-space: nowrap; }
+.order-success-banner { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(115deg, var(--green-pale), var(--surface)); color: var(--ink); }
+.order-success-icon { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--green-700); color: var(--surface); }
+.order-success-banner > div { display: grid; gap: 3px; }
+.order-success-banner strong { color: var(--green-800); font-size: 11px; }
+.order-success-banner p { margin: 0; color: var(--muted); font-size: 9px; line-height: 1.55; }
 .dashboard-order-actions, .order-confirmation-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
 .dashboard-delivery { display: grid; gap: 6px; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-left: 3px solid var(--green-700); border-radius: 11px; background: var(--green-pale); color: var(--ink); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
 .dashboard-delivery strong { margin-bottom: 2px; }
