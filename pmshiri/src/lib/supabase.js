@@ -190,10 +190,10 @@ export async function fetchOrderTracking(token, orderIds = []) {
 export async function fetchBuyerOrderItems(token, orderIds) {
   if (orderIds.length === 0) return []
   const params = new URLSearchParams({
-    select: 'order_id,product_name,quantity,unit_price',
+    select: 'order_id,product_name,quantity,unit_price,preview_url',
     order_id: `in.(${orderIds.join(',')})`,
   })
-  return databaseRequest(`order_items?${params}`, { token })
+  return databaseRequest(`buyer_order_items?${params}`, { token })
 }
 
 export async function fetchBuyerOrderReviews(token, orderIds) {

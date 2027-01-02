@@ -393,7 +393,7 @@ const copy = {
     about: 'About us', contact: 'Contact us', aboutText: 'Artrekha is a student marketplace for creative work, useful learning resources, and school projects.',
     contactText: 'Have a question about Artrekha? Get in touch.',
     developerLabel: 'Developer', developerName: 'Himanshu',
-    schoolLabel: 'School', schoolName: 'PM SHRI School, Nohar',
+    schoolLabel: 'School', schoolName: 'PM SHIRI School Nohar',
     contactNumberLabel: 'Contact number',
     supportEmailLabel: 'Email', whatsappLabel: 'WhatsApp',
     whatsappAction: 'Chat on WhatsApp', help: 'Help', helpIntro: 'Send a message to our support email. Your email app will open with the message ready to review.',
@@ -557,7 +557,7 @@ const copy = {
     about: 'हमारे बारे में', contact: 'संपर्क करें', aboutText: 'Artrekha रचनात्मक काम, पढ़ाई की उपयोगी सामग्री और स्कूल प्रोजेक्ट के लिए छात्रों का मार्केटप्लेस है।',
     contactText: 'Artrekha के बारे में कोई सवाल है? संपर्क करें।',
     developerLabel: 'डेवलपर', developerName: 'हिमांशु',
-    schoolLabel: 'विद्यालय', schoolName: 'पीएम श्री स्कूल, नोहर',
+    schoolLabel: 'विद्यालय', schoolName: 'पीएम शिरी स्कूल नोहर',
     contactNumberLabel: 'संपर्क नंबर',
     supportEmailLabel: 'ईमेल', whatsappLabel: 'व्हाट्सऐप',
     whatsappAction: 'व्हाट्सऐप पर चैट करें', help: 'मदद', helpIntro: 'सहायता ईमेल पर संदेश भेजें। आपका ईमेल ऐप संदेश तैयार करके खोलेगा।',
@@ -920,6 +920,7 @@ function App() {
 
     let active = true
     let requestInFlight = false
+    let itemSnapshotKey = null
     orderStatusSnapshot.current = readOrderStatusSnapshot(authUser.id)
 
     const refreshOrderNotifications = async () => {
@@ -994,6 +995,20 @@ function App() {
         } catch { /* Notification restoration is optional. */ }
         setNotificationOrders({ sellerOrders, buyerOrders })
         setDashboardData((current) => ({ ...current, sellerOrders, buyerOrders }))
+        const nextItemSnapshotKey = JSON.stringify([
+          sellerOrders.map((order) => order.id),
+          buyerOrders.map((order) => order.id),
+        ])
+        if (nextItemSnapshotKey !== itemSnapshotKey) {
+          const buyerOrderIds = buyerOrders.map((order) => order.id)
+          const [sellerItems, buyerItems] = await Promise.all([
+            fetchSellerOrderItems(token),
+            fetchBuyerOrderItems(token, buyerOrderIds),
+          ])
+          if (!active) return
+          itemSnapshotKey = nextItemSnapshotKey
+          setDashboardData((current) => ({ ...current, sellerItems, buyerItems }))
+        }
         if (nextNotification) setSiteNotification(nextNotification)
         else {
           setSiteNotification((current) => {
@@ -1011,10 +1026,19 @@ function App() {
     }
 
     refreshOrderNotifications()
-    const interval = window.setInterval(refreshOrderNotifications, 5_000)
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') refreshOrderNotifications()
+    }
+    window.addEventListener('focus', refreshWhenVisible)
+    window.addEventListener('online', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    const interval = window.setInterval(refreshWhenVisible, 5_000)
     return () => {
       active = false
       window.clearInterval(interval)
+      window.removeEventListener('focus', refreshWhenVisible)
+      window.removeEventListener('online', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
     }
   }, [authUser])
 
@@ -2492,7 +2516,9 @@ function App() {
                         <div className="dashboard-order-items">
                           {items.map((item, index) => (
                             <div className="dashboard-order-item" key={`${order.id}-${index}`}>
-                              {item.preview_url && <img src={item.preview_url} alt="" />}
+                              {item.preview_url
+                                ? <img src={item.preview_url} alt={item.product_name} loading="lazy" />
+                                : <span className="dashboard-order-item-placeholder"><Icon name="bag" size={18} /></span>}
                               <span>{item.product_name} <small>× {item.quantity}</small></span>
                               <strong>{money(Number(item.unit_price) * item.quantity)}</strong>
                             </div>
@@ -2607,7 +2633,15 @@ function App() {
                         </div>
                         <div className="dashboard-delivery"><strong>{t.orderId}</strong><span>{order.id}</span></div>
                         <div className="dashboard-order-items">
-                          {items.map((item, index) => <div className="dashboard-order-item" key={`${order.id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>{money(Number(item.unit_price) * item.quantity)}</strong></div>)}
+                          {items.map((item, index) => (
+                            <div className="dashboard-order-item" key={`${order.id}-${index}`}>
+                              {item.preview_url
+                                ? <img src={item.preview_url} alt={item.product_name} loading="lazy" />
+                                : <span className="dashboard-order-item-placeholder"><Icon name="bag" size={18} /></span>}
+                              <span>{item.product_name} <small>× {item.quantity}</small></span>
+                              <strong>{money(Number(item.unit_price) * item.quantity)}</strong>
+                            </div>
+                          ))}
                         </div>
                         {order.delivery_stage && order.delivery_stage !== 'not_started' && (
                           <div className="dashboard-delivery">

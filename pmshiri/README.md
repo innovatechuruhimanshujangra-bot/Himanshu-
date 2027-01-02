@@ -11,7 +11,7 @@ Student marketplace built with React, Vite, and Supabase.
    - `supabase/account_admin_reviews.sql`
 
    For an existing installation, rerun the updated SQL files.
-   Listings and orders are stored in Supabase. The delivery migration adds seller ETA/progress and buyer receipt confirmation; the account migration adds public app ratings.
+   Listings and orders are stored in Supabase. The delivery migration adds seller ETA/progress, buyer receipt confirmation, and secure order-item image data for buyers; the account migration adds public app ratings.
 3. In **Authentication → URL Configuration**, set the local app URL (`http://localhost:5173`) and add your production URL when deploying.
 4. Enable email/password sign-up and email confirmations in **Authentication → Providers → Email**.
 5. Set the email templates to:

@@ -490,4 +490,22 @@ as
 
 grant select on public.seller_order_requests to authenticated;
 
+create or replace view public.buyer_order_items
+with (security_barrier = true)
+as
+  select
+    order_items.order_id,
+    order_items.product_name,
+    order_items.quantity,
+    order_items.unit_price,
+    products.preview_url
+  from public.order_items
+  join public.orders on orders.id = order_items.order_id
+  join public.products on products.id = order_items.product_id
+  where orders.buyer_id = (select auth.uid())
+    or (select public.is_admin());
+
+revoke all on public.buyer_order_items from public, anon, authenticated;
+grant select on public.buyer_order_items to authenticated;
+
 notify pgrst, 'reload schema';
